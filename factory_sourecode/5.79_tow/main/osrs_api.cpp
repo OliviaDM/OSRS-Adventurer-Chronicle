@@ -365,6 +365,7 @@ bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
 
   bool foundAny = false;
   for (size_t i = 0; i < dropCount; i++) {
+    if (strcmp(drops[i].bossName, bossName) != 0) continue;
     const String nameNeedle = String("name=") + drops[i].itemName;
     int itemPosition = wikiText.indexOf(nameNeedle);
     while (itemPosition >= 0) {

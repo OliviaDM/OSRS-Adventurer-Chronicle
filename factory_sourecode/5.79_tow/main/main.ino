@@ -128,9 +128,17 @@ bool xp_history_ok = false;
 DropTrackerDrop latest_drops[16];
 size_t latest_drop_count = 0;
 bool droptracker_ok = false;
-OsrsBossStats latest_boss_stats;
-bool boss_stats_ok = false;
-long dry_run_kc = 0;
+struct BossPage {
+  char bossName[32];
+  long bossId;
+  long latestTimestamp;
+  OsrsBossStats stats;
+  bool statsOk;
+  long dryRunKc;
+};
+BossPage boss_pages[3];
+size_t boss_page_count = 0;
+size_t boss_page_index = 0;
 const unsigned long kWiseOldManUpdateIntervalMs = 12UL * 60UL * 60UL * 1000UL;
 unsigned long wiseOldManLastUpdate = 0;
 
@@ -140,7 +148,7 @@ void handle_dashboard_key(uint8_t key);
 void load_xp_graph();
 void show_loot_screen();
 void load_loot_screen();
-void update_dry_run();
+void update_dry_run(size_t pageIndex);
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -1002,6 +1010,8 @@ void show_xp_graph()
 
 void load_loot_screen()
 {
+  boss_page_count = 0;
+  boss_page_index = 0;
   latest_drop_count = 0;
   droptracker_ok = osrsFetchLatestDrops(CONFIG_OSRS_PLAYER,
                                        CONFIG_DROPTRACKER_API_KEY,
@@ -1011,12 +1021,36 @@ void load_loot_screen()
   {
     osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
   }
-  boss_stats_ok = false;
-  if (droptracker_ok && latest_drop_count > 0)
+  if (!droptracker_ok || latest_drop_count == 0) return;
+
+  for (size_t i = 0; i < latest_drop_count && boss_page_count < 3; i++)
   {
+    bool alreadyAdded = false;
+    for (size_t j = 0; j < boss_page_count; j++)
+    {
+      if (strcmp(boss_pages[j].bossName, latest_drops[i].bossName) == 0)
+      {
+        alreadyAdded = true;
+        break;
+      }
+    }
+    if (!alreadyAdded)
+    {
+      BossPage &page = boss_pages[boss_page_count++];
+      memset(&page, 0, sizeof(page));
+      strncpy(page.bossName, latest_drops[i].bossName, sizeof(page.bossName) - 1);
+      page.bossName[sizeof(page.bossName) - 1] = '\0';
+      page.bossId = latest_drops[i].bossId;
+      page.latestTimestamp = latest_drops[i].receivedAt;
+    }
+  }
+
+  for (size_t pageIndex = 0; pageIndex < boss_page_count; pageIndex++)
+  {
+    BossPage &page = boss_pages[pageIndex];
     char metric[32] = {0};
     size_t metricLength = 0;
-    for (const char *p = latest_drops[0].bossName;
+    for (const char *p = page.bossName;
          *p != '\0' && metricLength < sizeof(metric) - 1; p++)
     {
       const char c = *p;
@@ -1031,16 +1065,16 @@ void load_loot_screen()
     }
     while (metricLength > 0 && metric[metricLength - 1] == '_')
       metric[--metricLength] = '\0';
-    boss_stats_ok = osrsFetchBossStats(CONFIG_OSRS_PLAYER, metric, latest_boss_stats);
-    osrsEnrichDropRates(latest_drops[0].bossName, latest_drops, latest_drop_count);
-    if (boss_stats_ok)
+    page.statsOk = osrsFetchBossStats(CONFIG_OSRS_PLAYER, metric, page.stats);
+    osrsEnrichDropRates(page.bossName, latest_drops, latest_drop_count);
+    if (page.statsOk)
     {
       long observedLootKills = 0;
       long observedTimestamps[16] = {0};
       size_t observedTimestampCount = 0;
       for (size_t i = 0; i < latest_drop_count; i++)
       {
-        if (strcmp(latest_drops[i].bossName, latest_drops[0].bossName) != 0) continue;
+        if (strcmp(latest_drops[i].bossName, page.bossName) != 0) continue;
         bool alreadyCounted = false;
         for (size_t j = 0; j < observedTimestampCount; j++)
         {
@@ -1057,27 +1091,28 @@ void load_loot_screen()
         }
       }
       // DropTracker can see a kill before the next Hiscores/WOM snapshot.
-      if (observedLootKills > latest_boss_stats.weeklyKills)
-        latest_boss_stats.weeklyKills = observedLootKills;
-      update_dry_run();
+      if (observedLootKills > page.stats.weeklyKills)
+        page.stats.weeklyKills = observedLootKills;
+      update_dry_run(pageIndex);
     }
   }
 }
 
-void update_dry_run()
+void update_dry_run(size_t pageIndex)
 {
-  if (!boss_stats_ok || latest_drop_count == 0) return;
+  BossPage &page = boss_pages[pageIndex];
+  if (!page.statsOk || latest_drop_count == 0) return;
 
   char key[15];
-  snprintf(key, sizeof(key), "r%ld", latest_drops[0].bossId);
+  snprintf(key, sizeof(key), "r%ld", page.bossId);
   Preferences preferences;
   preferences.begin("osrs", false);
   long lastRareKc = preferences.getLong(key, -1);
-  const long latestTimestamp = latest_drops[0].receivedAt;
   bool latestKillWasRare = false;
   for (size_t i = 0; i < latest_drop_count; i++)
   {
-    if (latest_drops[i].receivedAt == latestTimestamp && latest_drops[i].isRare)
+    if (strcmp(latest_drops[i].bossName, page.bossName) == 0 &&
+        latest_drops[i].receivedAt == page.latestTimestamp && latest_drops[i].isRare)
     {
       latestKillWasRare = true;
       break;
@@ -1085,15 +1120,15 @@ void update_dry_run()
   }
   if (latestKillWasRare)
   {
-    lastRareKc = latest_boss_stats.kills;
+    lastRareKc = page.stats.kills;
     preferences.putLong(key, lastRareKc);
   }
   preferences.end();
 
   // Before the first rare is observed locally, use the boss's total KC.
   if (lastRareKc < 0) lastRareKc = 0;
-  dry_run_kc = latest_boss_stats.kills - lastRareKc;
-  if (dry_run_kc < 0) dry_run_kc = 0;
+  page.dryRunKc = page.stats.kills - lastRareKc;
+  if (page.dryRunKc < 0) page.dryRunKc = 0;
 }
 
 void show_loot_screen()
@@ -1113,40 +1148,49 @@ void show_loot_screen()
   }
   else
   {
-    const long latestTimestamp = latest_drops[0].receivedAt;
-    EPD_ShowString(20, 12, latest_drops[0].bossName, 24, BLACK);
+    BossPage &page = boss_pages[boss_page_index];
+    EPD_ShowString(20, 12, page.bossName, 24, BLACK);
     EPD_DrawLine(20, 42, 772, 42, BLACK);
-    if (boss_stats_ok)
+    if (page.statsOk)
     {
-      snprintf(line, sizeof(line), "Total KC: %ld", latest_boss_stats.kills);
+      snprintf(line, sizeof(line), "Total KC: %ld", page.stats.kills);
       EPD_ShowString(20, 50, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Week KC %ld  EHB %.1f", latest_boss_stats.weeklyKills,
-               latest_boss_stats.ehb);
+      snprintf(line, sizeof(line), "Week KC %ld  EHB %.1f", page.stats.weeklyKills,
+               page.stats.ehb);
       EPD_ShowString(300, 50, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Rank %ld  Change %+ld", latest_boss_stats.rank,
-               latest_boss_stats.rankChange);
+      snprintf(line, sizeof(line), "Rank %ld  Change %+ld", page.stats.rank,
+               page.stats.rankChange);
       EPD_ShowString(300, 74, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Dry: %ld KC", dry_run_kc);
+      snprintf(line, sizeof(line), "Dry: %ld KC", page.dryRunKc);
       EPD_ShowString(560, 74, line, 16, BLACK);
     }
     EPD_DrawLine(20, 98, 772, 98, BLACK);
     EPD_ShowString(20, 106, "Latest tracked loot", 16, BLACK);
-    uint16_t y = 130;
+    EPD_ShowString(20, 130, "Qty", 16, BLACK);
+    EPD_ShowString(80, 130, "Item", 16, BLACK);
+    EPD_ShowString(400, 130, "Drop rate", 16, BLACK);
+    EPD_ShowString(650, 130, "Value", 16, BLACK);
+    uint16_t y = 154;
     long batchValue = 0;
     for (size_t i = 0; i < latest_drop_count && y < 220; i++)
     {
-      if (latest_drops[i].receivedAt != latestTimestamp) continue;
-      snprintf(line, sizeof(line), "%ldx %-14s %s %ld",
-               latest_drops[i].quantity, latest_drops[i].itemName,
-               latest_drops[i].dropRate, latest_drops[i].totalValue);
+      if (strcmp(latest_drops[i].bossName, page.bossName) != 0 ||
+          latest_drops[i].receivedAt != page.latestTimestamp) continue;
+      snprintf(line, sizeof(line), "%ld", latest_drops[i].quantity);
       EPD_ShowString(20, y, line, 16, BLACK);
+      EPD_ShowString(80, y, latest_drops[i].itemName, 16, BLACK);
+      EPD_ShowString(400, y, latest_drops[i].dropRate, 16, BLACK);
+      snprintf(line, sizeof(line), "%ld gp", latest_drops[i].totalValue);
+      EPD_ShowString(650, y, line, 16, BLACK);
       batchValue += latest_drops[i].totalValue;
       y += 24;
     }
     snprintf(line, sizeof(line), "Kill loot total: %ld gp", batchValue);
     EPD_ShowString(500, 224, line, 16, BLACK);
   }
-  EPD_ShowString(20, 244, "UP/DOWN: screens  TOP: home", 16, BLACK);
+  snprintf(line, sizeof(line), "UP/DOWN: screens  CLICK: boss %d/%d  TOP: home",
+           boss_page_count == 0 ? 0 : boss_page_index + 1, boss_page_count);
+  EPD_ShowString(20, 244, line, 16, BLACK);
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
@@ -1194,7 +1238,8 @@ void handle_dashboard_key(uint8_t key)
       }
       else if (dashboard_screen == DASHBOARD_LOOT)
       {
-        load_loot_screen();
+        if (boss_page_count > 0)
+          boss_page_index = (boss_page_index + 1) % boss_page_count;
         show_loot_screen();
       }
       break;
