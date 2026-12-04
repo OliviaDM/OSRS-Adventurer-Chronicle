@@ -137,9 +137,13 @@ bool youtube_api_ok = false;
 OsrsXpPoint xp_points[64];
 size_t xp_point_count = 0;
 bool xp_history_ok = false;
+OsrsXpPoint xp_cache[3][64];
+size_t xp_cache_count[3] = {0, 0, 0};
+bool xp_cache_ok[3] = {false, false, false};
 DropTrackerDrop latest_drops[16];
 size_t latest_drop_count = 0;
 bool droptracker_ok = false;
+bool loot_cache_valid = false;
 struct BossPage {
   char bossName[32];
   long bossId;
@@ -157,21 +161,27 @@ OsrsCompletedAchievement completed_achievements[3];
 size_t completed_achievement_count = 0;
 size_t total_achievement_count = 0;
 size_t completed_achievement_total = 0;
+bool achievement_cache_valid = false;
+bool debug_cache_valid = false;
 const unsigned long kDashboardRefreshIntervalMs = 30UL * 60UL * 1000UL;
 unsigned long wiseOldManLastUpdate = 0;
 bool wiki_api_ok = false;
+volatile uint32_t api_refresh_requests = 0;
+volatile bool api_redraw_requested = false;
+portMUX_TYPE api_request_mux = portMUX_INITIALIZER_UNLOCKED;
+TaskHandle_t api_refresh_task_handle = nullptr;
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk);
 void show_xp_graph();
 void handle_dashboard_key(uint8_t key);
-void load_xp_graph();
+void load_xp_graph(bool force = false);
 void show_loot_screen();
-void load_loot_screen();
+void load_loot_screen(bool force = false);
 void update_dry_run(size_t pageIndex);
 void show_debug_screen();
-void load_debug_screen();
+void load_debug_screen(bool force = false);
 void show_achievement_screen();
-void load_achievement_screen();
+void load_achievement_screen(bool force = false);
 void draw_navigation_icons();
 void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size);
 void draw_filled_leaf(uint16_t centerX, uint16_t topY, uint8_t size);
@@ -183,6 +193,9 @@ void EPD_ShowLabelValue(uint16_t x, uint16_t y, const char *label,
                         const char *value, uint16_t size, uint16_t color);
 void refresh_dashboard_data();
 void refresh_current_dashboard();
+void show_current_dashboard_screen();
+void request_api_refresh(DashboardScreen screen, bool force);
+void api_refresh_task(void *parameter);
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -772,6 +785,8 @@ void setup()
     strncpy(dashboard_stats.playerName, CONFIG_OSRS_PLAYER, sizeof(dashboard_stats.playerName) - 1);
   }
   show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+  xTaskCreatePinnedToCore(api_refresh_task, "osrs_api", 16384, nullptr, 1,
+                          &api_refresh_task_handle, 0);
   dashboard_mode = true;
   test_flag = false;
 
@@ -1162,36 +1177,93 @@ void refresh_dashboard_data()
 
 void refresh_current_dashboard()
 {
+  request_api_refresh(dashboard_screen, true);
+  show_current_dashboard_screen();
+}
+
+void show_current_dashboard_screen()
+{
   if (dashboard_screen == DASHBOARD_HOME)
-  {
-    refresh_dashboard_data();
     show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
-  }
   else if (dashboard_screen == DASHBOARD_XP)
-  {
-    load_xp_graph();
     show_xp_graph();
-  }
   else if (dashboard_screen == DASHBOARD_LOOT)
-  {
-    const size_t selectedBoss = boss_page_index;
-    load_loot_screen();
-    if (boss_page_count > 0)
-      boss_page_index = selectedBoss < boss_page_count ? selectedBoss : boss_page_count - 1;
     show_loot_screen();
-  }
   else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
-  {
-    load_achievement_screen();
     show_achievement_screen();
-  }
   else
-  {
-    refresh_dashboard_data();
-    load_debug_screen();
     show_debug_screen();
+}
+
+void request_api_refresh(DashboardScreen screen, bool force)
+{
+  bool cached = false;
+  if (screen == DASHBOARD_HOME)
+    cached = dashboard_request_ok;
+  else if (screen == DASHBOARD_XP)
+    cached = xp_cache_ok[static_cast<size_t>(xp_graph_range)];
+  else if (screen == DASHBOARD_LOOT)
+    cached = loot_cache_valid;
+  else if (screen == DASHBOARD_ACHIEVEMENT)
+    cached = achievement_cache_valid;
+  else
+    cached = debug_cache_valid;
+
+  if (force || !cached)
+  {
+    portENTER_CRITICAL(&api_request_mux);
+    api_refresh_requests |= (1UL << static_cast<uint8_t>(screen));
+    portEXIT_CRITICAL(&api_request_mux);
   }
-  wiseOldManLastUpdate = millis();
+}
+
+void api_refresh_task(void *parameter)
+{
+  (void)parameter;
+  for (;;)
+  {
+    portENTER_CRITICAL(&api_request_mux);
+    const uint32_t requests = api_refresh_requests;
+    api_refresh_requests = 0;
+    portEXIT_CRITICAL(&api_request_mux);
+    if (requests == 0)
+    {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+
+    for (uint8_t screen = 0; screen < DASHBOARD_SCREEN_COUNT; screen++)
+    {
+      if ((requests & (1UL << screen)) == 0) continue;
+      const DashboardScreen requestedScreen = static_cast<DashboardScreen>(screen);
+      if (requestedScreen == DASHBOARD_HOME)
+      {
+        refresh_dashboard_data();
+      }
+      else if (requestedScreen == DASHBOARD_XP)
+      {
+        load_xp_graph(true);
+      }
+      else if (requestedScreen == DASHBOARD_LOOT)
+      {
+        const size_t selectedBoss = boss_page_index;
+        load_loot_screen(true);
+        if (boss_page_count > 0)
+          boss_page_index = selectedBoss < boss_page_count ? selectedBoss : boss_page_count - 1;
+      }
+      else if (requestedScreen == DASHBOARD_ACHIEVEMENT)
+      {
+        load_achievement_screen(true);
+      }
+      else
+      {
+        refresh_dashboard_data();
+        load_debug_screen(true);
+      }
+      wiseOldManLastUpdate = millis();
+      api_redraw_requested = true;
+    }
+  }
 }
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
@@ -1250,8 +1322,17 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   EPD_DeepSleep();
 }
 
-void load_xp_graph()
+void load_xp_graph(bool force)
 {
+  const size_t cacheIndex = static_cast<size_t>(xp_graph_range);
+  if (!force && xp_cache_ok[cacheIndex])
+  {
+    memcpy(xp_points, xp_cache[cacheIndex], sizeof(xp_points));
+    xp_point_count = xp_cache_count[cacheIndex];
+    xp_history_ok = true;
+    return;
+  }
+
   xp_point_count = 0;
   xp_history_ok = false;
   const char *period = "week";
@@ -1278,6 +1359,12 @@ void load_xp_graph()
         xp_points[i] = xp_points[sourceIndex];
       }
       xp_point_count = targetPoints;
+    }
+    if (xp_history_ok)
+    {
+      memcpy(xp_cache[cacheIndex], xp_points, sizeof(xp_points));
+      xp_cache_count[cacheIndex] = xp_point_count;
+      xp_cache_ok[cacheIndex] = true;
     }
   }
 }
@@ -1366,8 +1453,9 @@ void show_xp_graph()
   EPD_DeepSleep();
 }
 
-void load_loot_screen()
+void load_loot_screen(bool force)
 {
+  if (!force && loot_cache_valid) return;
   boss_page_count = 0;
   boss_page_index = 0;
   latest_drop_count = 0;
@@ -1379,7 +1467,11 @@ void load_loot_screen()
   {
     osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
   }
-  if (!droptracker_ok || latest_drop_count == 0) return;
+  if (!droptracker_ok || latest_drop_count == 0)
+  {
+    loot_cache_valid = true;
+    return;
+  }
 
   for (size_t i = 0; i < latest_drop_count && boss_page_count < 3; i++)
   {
@@ -1454,6 +1546,7 @@ void load_loot_screen()
       update_dry_run(pageIndex);
     }
   }
+  loot_cache_valid = true;
 }
 
 void update_dry_run(size_t pageIndex)
@@ -1557,19 +1650,43 @@ void show_loot_screen()
   EPD_DeepSleep();
 }
 
-void load_debug_screen()
+void load_debug_screen(bool force)
 {
+  if (!force && debug_cache_valid) return;
   wiki_api_ok = osrsCheckWiki();
+  debug_cache_valid = true;
 }
 
-void load_achievement_screen()
+void load_achievement_screen(bool force)
 {
-  achievement_progress_count = 0;
-  completed_achievement_count = 0;
-  osrsFetchAchievements(CONFIG_OSRS_PLAYER,
-                        achievement_progress, 5, achievement_progress_count,
-                        completed_achievements, 3, completed_achievement_count,
-                        total_achievement_count, completed_achievement_total);
+  if (!force && achievement_cache_valid) return;
+  OsrsAchievementProgress newProgress[5];
+  OsrsCompletedAchievement newCompleted[3];
+  size_t newProgressCount = 0;
+  size_t newCompletedCount = 0;
+  size_t newTotalCount = 0;
+  size_t newCompletedTotal = 0;
+  const bool requestOk = osrsFetchAchievements(
+      CONFIG_OSRS_PLAYER, newProgress, 5, newProgressCount,
+      newCompleted, 3, newCompletedCount,
+      newTotalCount, newCompletedTotal);
+  if (requestOk)
+  {
+    memcpy(achievement_progress, newProgress, sizeof(achievement_progress));
+    memcpy(completed_achievements, newCompleted, sizeof(completed_achievements));
+    achievement_progress_count = newProgressCount;
+    completed_achievement_count = newCompletedCount;
+    total_achievement_count = newTotalCount;
+    completed_achievement_total = newCompletedTotal;
+    achievement_cache_valid = true;
+  }
+  else if (!achievement_cache_valid)
+  {
+    achievement_progress_count = 0;
+    completed_achievement_count = 0;
+    total_achievement_count = 0;
+    completed_achievement_total = 0;
+  }
 }
 
 void show_achievement_screen()
@@ -1685,7 +1802,8 @@ void handle_dashboard_key(uint8_t key)
   {
     case 1:
       dashboard_screen = DASHBOARD_HOME;
-      show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+      request_api_refresh(dashboard_screen, false);
+      show_current_dashboard_screen();
       break;
     case 2:
       refresh_current_dashboard();
@@ -1698,33 +1816,14 @@ void handle_dashboard_key(uint8_t key)
       else
         dashboard_screen = static_cast<DashboardScreen>(
             (dashboard_screen + 1) % DASHBOARD_SCREEN_COUNT);
-      if (dashboard_screen == DASHBOARD_XP)
-      {
-        load_xp_graph();
-        show_xp_graph();
-      }
-      else if (dashboard_screen == DASHBOARD_LOOT)
-      {
-        load_loot_screen();
-        show_loot_screen();
-      }
-      else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
-      {
-        load_achievement_screen();
-        show_achievement_screen();
-      }
-      else if (dashboard_screen == DASHBOARD_DEBUG)
-      {
-        load_debug_screen();
-        show_debug_screen();
-      }
-      else show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+      request_api_refresh(dashboard_screen, false);
+      show_current_dashboard_screen();
       break;
     case 5:
       if (dashboard_screen == DASHBOARD_XP)
       {
         xp_graph_range = static_cast<XpGraphRange>((xp_graph_range + 1) % 3);
-        load_xp_graph();
+        request_api_refresh(dashboard_screen, false);
         show_xp_graph();
       }
       else if (dashboard_screen == DASHBOARD_LOOT)
@@ -1735,12 +1834,12 @@ void handle_dashboard_key(uint8_t key)
       }
       else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
       {
-        load_achievement_screen();
+        request_api_refresh(dashboard_screen, true);
         show_achievement_screen();
       }
       else if (dashboard_screen == DASHBOARD_DEBUG)
       {
-        load_debug_screen();
+        request_api_refresh(dashboard_screen, true);
         show_debug_screen();
       }
       break;
@@ -2071,6 +2170,11 @@ void loop()
     if (millis() - wiseOldManLastUpdate >= kDashboardRefreshIntervalMs)
     {
       refresh_current_dashboard();
+    }
+    if (api_redraw_requested)
+    {
+      api_redraw_requested = false;
+      show_current_dashboard_screen();
     }
     const uint8_t key = KEY_SCAN();
     if (key != 0) handle_dashboard_key(key);
