@@ -209,7 +209,34 @@ bool parseTimeline(JsonDocument &document, OsrsXpPoint *points,
     points[pointCount].date[sizeof(points[pointCount].date) - 1] = '\0';
     pointCount++;
   }
+
+  // Wise Old Man may return the newest snapshot first. Sort by the ISO date
+  // so the graph always runs from oldest (left) to newest (right).
+  for (size_t i = 1; i < pointCount; i++) {
+    OsrsXpPoint current = points[i];
+    size_t position = i;
+    while (position > 0 && strcmp(points[position - 1].date, current.date) > 0) {
+      points[position] = points[position - 1];
+      position--;
+    }
+    points[position] = current;
+  }
   return pointCount > 0;
+}
+
+int findTemplateEnd(const String &text, int templateStart) {
+  int depth = 0;
+  for (int i = templateStart; i + 1 < text.length(); i++) {
+    if (text[i] == '{' && text[i + 1] == '{') {
+      depth++;
+      i++;
+    } else if (text[i] == '}' && text[i + 1] == '}') {
+      depth--;
+      if (depth == 0) return i;
+      i++;
+    }
+  }
+  return -1;
 }
 
 void parseHiscores(JsonDocument &document, OsrsPlayerStats &stats) {
@@ -543,14 +570,15 @@ bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
     if (strcmp(drops[i].bossName, bossName) != 0) continue;
     const String nameNeedle = String("name=") + drops[i].itemName;
     int itemPosition = wikiText.indexOf(nameNeedle);
+    int lineStart = -1;
     while (itemPosition >= 0) {
-      const int lineStart = wikiText.lastIndexOf("{{DropsLine|", itemPosition);
+      lineStart = wikiText.lastIndexOf("{{DropsLine|", itemPosition);
       if (lineStart >= 0 && itemPosition - lineStart < 160) break;
       itemPosition = wikiText.indexOf(nameNeedle, itemPosition + nameNeedle.length());
     }
     if (itemPosition < 0) continue;
 
-    const int lineEnd = wikiText.indexOf("}}", itemPosition);
+    const int lineEnd = findTemplateEnd(wikiText, lineStart);
     if (lineEnd < 0) continue;
     const String line = wikiText.substring(itemPosition, lineEnd);
     const int rarityStart = line.indexOf("|rarity=");

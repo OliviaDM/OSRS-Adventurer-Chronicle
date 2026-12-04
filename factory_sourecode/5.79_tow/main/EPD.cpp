@@ -287,6 +287,38 @@ void EPD_ShowChar(uint16_t x,uint16_t y,uint16_t chr,uint16_t size1,uint16_t col
   }
 }
 
+void EPD_ShowCharBold(uint16_t x,uint16_t y,uint16_t chr,uint16_t size1,uint16_t color)
+{
+	uint16_t i,m,temp,size2,chr1;
+	uint16_t x0,y0;
+	x0=x,y0=y;
+	if(size1==8)size2=6;
+	else size2=(size1/8+((size1%8)?1:0))*(size1/2);
+	chr1=chr-' ';
+	for(i=0;i<size2;i++)
+	{
+		if(size1==12) temp=ascii_1206[chr1][i];
+		else if(size1==16) temp=ascii_1608[chr1][i];
+		else if(size1==24) temp=ascii_2412[chr1][i];
+		else if(size1==48) temp=ascii_4824[chr1][i];
+		else return;
+		for(m=0;m<8;m++)
+		{
+			if(temp&0x01)
+			{
+				Paint_SetPixel(x,y,color);
+				Paint_SetPixel(x + 1,y,color);
+			}
+			temp>>=1;
+			y++;
+		}
+		x++;
+		if((size1!=8)&&((x-x0)==size1/2))
+		{x=x0;y0=y0+8;}
+		y=y0;
+	}
+}
+
 /*******************************************************************
     函数说明：显示字符串
     接口说明：x     字符串x坐标参数

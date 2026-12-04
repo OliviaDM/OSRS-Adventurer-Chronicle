@@ -965,16 +965,12 @@ void draw_page_icon(uint8_t icon)
   }
 }
 
-// The bundled EPD font has no bold face. Drawing each glyph one pixel to the
-// right as well produces a readable bold effect without adding another font
-// table to the ESP32's flash/RAM footprint.
 void EPD_ShowStringBold(uint16_t x, uint16_t y, const char *text,
                         uint16_t size, uint16_t color)
 {
   while (*text != '\0')
   {
-    EPD_ShowChar(x, y, *text, size, color);
-    EPD_ShowChar(x + 1, y, *text, size, color);
+    EPD_ShowCharBold(x, y, *text, size, color);
     text++;
     x += size / 2;
   }
@@ -1295,7 +1291,8 @@ void show_xp_graph()
   EPD_ShowStringBold(500, 16, rangeName, 16, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
 
-  const uint16_t left = 58, top = 62, right = 760, bottom = 232;
+  // Keep a visual margin around the graph and leave room below it for dates.
+  const uint16_t left = 76, top = 76, right = 720, bottom = 192;
   EPD_DrawLine(left, top, left, bottom, BLACK);
   EPD_DrawLine(left, bottom, right, bottom, BLACK);
   if (!xp_history_ok || xp_point_count == 0)
@@ -1319,8 +1316,15 @@ void show_xp_graph()
       const uint16_t y2 = bottom - ((bottom - top) * (xp_points[i].xp - minXp)) / (maxXp - minXp);
       EPD_DrawLine(x1, y1, x2, y2, BLACK);
     }
-    snprintf(line, sizeof(line), "XP: %ld", xp_points[xp_point_count - 1].xp);
-    EPD_ShowString(20, 48, line, 16, BLACK);
+    EPD_ShowString(20, 48, "XP totals over time", 16, BLACK);
+
+    char startDate[11] = {0};
+    char endDate[11] = {0};
+    strncpy(startDate, xp_points[0].date, sizeof(startDate) - 1);
+    strncpy(endDate, xp_points[xp_point_count - 1].date, sizeof(endDate) - 1);
+    EPD_ShowString(left, 204, startDate, 16, BLACK);
+    const uint16_t endDateX = right - (strlen(endDate) * 8);
+    EPD_ShowString(endDateX, 204, endDate, 16, BLACK);
   }
   draw_navigation_icons();
   EPD_Display(ImageBW);
