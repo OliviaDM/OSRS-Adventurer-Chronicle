@@ -1291,10 +1291,18 @@ void show_xp_graph()
   EPD_ShowStringBold(500, 16, rangeName, 16, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
 
-  // Keep a visual margin around the graph and leave room below it for dates.
-  const uint16_t left = 76, top = 76, right = 720, bottom = 192;
+  // Keep the plot centered in the content area, leave a left margin for the
+  // XP range labels, and leave room below it for dates.
+  const uint16_t left = 100, top = 82, right = 700, bottom = 198;
   EPD_DrawLine(left, top, left, bottom, BLACK);
+  EPD_DrawLine(left + 1, top, left + 1, bottom, BLACK);
   EPD_DrawLine(left, bottom, right, bottom, BLACK);
+  EPD_DrawLine(left, bottom - 1, right, bottom - 1, BLACK);
+  // Axis arrowheads show the direction of time and increasing XP.
+  EPD_DrawLine(left, top, left - 5, top + 7, BLACK);
+  EPD_DrawLine(left, top, left + 6, top + 7, BLACK);
+  EPD_DrawLine(right, bottom, right - 7, bottom - 5, BLACK);
+  EPD_DrawLine(right, bottom, right - 7, bottom + 5, BLACK);
   if (!xp_history_ok || xp_point_count == 0)
   {
     EPD_ShowString(230, 125, "NO WISE OLD MAN HISTORY", 16, BLACK);
@@ -1308,6 +1316,10 @@ void show_xp_graph()
       if (xp_points[i].xp > maxXp) maxXp = xp_points[i].xp;
     }
     if (maxXp == minXp) maxXp = minXp + 1;
+    snprintf(line, sizeof(line), "%ld", maxXp);
+    EPD_ShowString(20, top - 4, line, 16, BLACK);
+    snprintf(line, sizeof(line), "%ld", minXp);
+    EPD_ShowString(20, bottom - 8, line, 16, BLACK);
     for (size_t i = 1; i < xp_point_count; i++)
     {
       const uint16_t x1 = left + ((right - left) * (i - 1)) / (xp_point_count - 1);
