@@ -759,6 +759,9 @@ void setup()
         CONFIG_OSRS_PLAYER, CONFIG_DROPTRACKER_API_KEY,
         dashboard_stats.weeklyLootValue, dashboard_stats.latestAchievement,
         sizeof(dashboard_stats.latestAchievement));
+    osrsFetchWiseOldManLatestRecord(CONFIG_OSRS_PLAYER,
+                                     dashboard_stats.latestRecord,
+                                     sizeof(dashboard_stats.latestRecord));
     youtube_api_ok = osrsFetchYoutubeLatest(CONFIG_YOUTUBE_API_KEY,
                                              CONFIG_YOUTUBE_CHANNEL_HANDLES,
                                              CONFIG_YOUTUBE_CHANNEL_COUNT,
@@ -1148,6 +1151,9 @@ void refresh_dashboard_data()
       CONFIG_OSRS_PLAYER, CONFIG_DROPTRACKER_API_KEY,
       dashboard_stats.weeklyLootValue, dashboard_stats.latestAchievement,
       sizeof(dashboard_stats.latestAchievement));
+  osrsFetchWiseOldManLatestRecord(CONFIG_OSRS_PLAYER,
+                                  dashboard_stats.latestRecord,
+                                  sizeof(dashboard_stats.latestRecord));
   youtube_api_ok = osrsFetchYoutubeLatest(CONFIG_YOUTUBE_API_KEY,
                                            CONFIG_YOUTUBE_CHANNEL_HANDLES,
                                            CONFIG_YOUTUBE_CHANNEL_COUNT,
@@ -1231,9 +1237,12 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   {
     EPD_ShowString(20, 156, "No YouTube video available", 16, BLACK);
   }
-  EPD_ShowStringBold(20, 210, "Latest personal achievement", 16, BLACK);
-  EPD_ShowString(20, 234, stats.latestAchievement[0] != '\0' ?
-                stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
+  EPD_ShowLabelValue(20, 210, "Latest personal best: ",
+                     stats.latestAchievement[0] != '\0' ?
+                     stats.latestAchievement : "Unavailable", 16, BLACK);
+  EPD_ShowLabelValue(20, 234, "Latest record: ",
+                     stats.latestRecord[0] != '\0' ?
+                     stats.latestRecord : "Unavailable", 16, BLACK);
   draw_navigation_icons();
 
   EPD_Display(ImageBW);

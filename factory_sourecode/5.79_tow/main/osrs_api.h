@@ -14,6 +14,7 @@ struct OsrsPlayerStats {
   long weeklyBossKills;
   long weeklyLootValue;
   char latestAchievement[64];
+  char latestRecord[64];
   int combatLevel;
   float ehp;
   float ehb;
@@ -86,6 +87,8 @@ bool osrsFetchYoutubeLatest(const char *apiKey, const char *const *handles,
 bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
                                  long &weeklyLootValue, char *achievement,
                                  size_t achievementSize);
+bool osrsFetchWiseOldManLatestRecord(const char *playerName, char *record,
+                                     size_t recordSize);
 bool osrsUpdateWiseOldMan(const char *playerName);
 bool osrsFetchXpTimeline(const char *playerName, const char *period,
                          OsrsXpPoint *points, size_t maxPoints, size_t &pointCount);

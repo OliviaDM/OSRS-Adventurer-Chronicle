@@ -394,7 +394,7 @@ bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
   http.setConnectTimeout(kHttpTimeoutMs);
   http.setTimeout(kHttpTimeoutMs);
   const String url = String(kDropTrackerUrl) + urlEncode(playerName) +
-                     "?include=loot,drops";
+                     "?include=loot,drops,personal_bests";
   if (!http.begin(client, url)) return false;
   http.addHeader("Authorization", String("Bearer ") + apiKey);
   http.addHeader("User-Agent", "OSRS-Adventurer-Chronicle/0.1");
@@ -426,6 +426,40 @@ bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
     const long bestMs = bests[0]["best_ms"] | 0L;
     snprintf(achievement, achievementSize, "%s PB: %ld:%02ld",
              boss, bestMs / 60000L, (bestMs / 1000L) % 60L);
+  }
+  return true;
+}
+
+bool osrsFetchWiseOldManLatestRecord(const char *playerName, char *record,
+                                     size_t recordSize) {
+  if (record == nullptr || recordSize == 0) return false;
+  record[0] = '\0';
+  if (WiFi.status() != WL_CONNECTED || playerName == nullptr) return false;
+
+  DynamicJsonDocument document(16384);
+  const String url = String(kWiseOldManUrl) + urlEncode(playerName) + "/records";
+  if (!getJson(url, document)) return false;
+
+  JsonArray records = document.as<JsonArray>();
+  const char *latestAnyUpdatedAt = "";
+  JsonObject latestAny;
+  for (JsonObject item : records) {
+    const char *updatedAt = item["updatedAt"] | "";
+    if (latestAnyUpdatedAt[0] == '\0' || strcmp(updatedAt, latestAnyUpdatedAt) > 0) {
+      latestAny = item;
+      latestAnyUpdatedAt = updatedAt;
+    }
+  }
+  if (latestAny.isNull()) return false;
+
+  const char *metric = latestAny["metric"] | "record";
+  const char *period = latestAny["period"] | "";
+  if (strcmp(metric, "ehp") == 0 || strcmp(metric, "ehb") == 0) {
+    const float value = latestAny["value"] | 0.0f;
+    snprintf(record, recordSize, "%s %s: %.1f", metric, period, value);
+  } else {
+    const long value = latestAny["value"] | 0L;
+    snprintf(record, recordSize, "%s %s: %ld", metric, period, value);
   }
   return true;
 }
