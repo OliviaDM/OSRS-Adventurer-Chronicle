@@ -163,6 +163,8 @@ void show_debug_screen();
 void load_debug_screen();
 void show_achievement_screen();
 void load_achievement_screen();
+void draw_navigation_icons();
+void draw_page_icon(uint8_t icon);
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -750,6 +752,131 @@ void setup()
 
 }
 
+void draw_navigation_icons()
+{
+  const uint16_t x = 780;
+  EPD_DrawLine(770, 54, 770, 232, BLACK);
+
+  // Top physical button: filled home silhouette.
+  EPD_DrawRectangle(x - 4, 69, x + 4, 78, BLACK, 1);
+  EPD_DrawLine(x, 64, x, 64, BLACK);
+  EPD_DrawLine(x - 1, 65, x + 1, 65, BLACK);
+  EPD_DrawLine(x - 3, 66, x + 3, 66, BLACK);
+  EPD_DrawLine(x - 5, 67, x + 5, 67, BLACK);
+  EPD_DrawLine(x - 7, 68, x + 7, 68, BLACK);
+
+  // Rotary up: filled arrow.
+  EPD_DrawLine(x, 91, x, 91, BLACK);
+  EPD_DrawLine(x - 2, 92, x + 2, 92, BLACK);
+  EPD_DrawLine(x - 4, 93, x + 4, 93, BLACK);
+  EPD_DrawLine(x - 6, 94, x + 6, 94, BLACK);
+  EPD_DrawRectangle(x - 3, 95, x + 3, 103, BLACK, 1);
+
+  // Rotary click: filled circle.
+  EPD_DrawCircle(x, 140, 6, BLACK, 1);
+
+  // Rotary down: filled arrow.
+  EPD_DrawRectangle(x - 3, 177, x + 3, 185, BLACK, 1);
+  EPD_DrawLine(x - 6, 186, x + 6, 186, BLACK);
+  EPD_DrawLine(x - 4, 187, x + 4, 187, BLACK);
+  EPD_DrawLine(x - 2, 188, x + 2, 188, BLACK);
+
+  // Bottom physical button: filled back/home shortcut.
+  EPD_DrawLine(x - 7, 216, x - 7, 216, BLACK);
+  EPD_DrawLine(x - 6, 215, x - 6, 217, BLACK);
+  EPD_DrawLine(x - 5, 214, x - 5, 218, BLACK);
+  EPD_DrawLine(x - 4, 213, x - 4, 219, BLACK);
+  EPD_DrawRectangle(x - 3, 212, x + 6, 220, BLACK, 1);
+}
+
+enum PageIcon : uint8_t {
+  PAGE_ICON_HOME = 0,
+  PAGE_ICON_XP,
+  PAGE_ICON_BOSS,
+  PAGE_ICON_ACHIEVEMENT,
+  PAGE_ICON_DEBUG
+};
+
+void draw_page_icon(uint8_t icon)
+{
+  const uint16_t x = 30;
+
+  if (icon == PAGE_ICON_HOME)
+  {
+    // Filled house silhouette.
+    EPD_DrawRectangle(x - 7, 23, x + 7, 34, BLACK, 1);
+    EPD_DrawLine(x, 16, x, 16, BLACK);
+    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
+    EPD_DrawLine(x - 4, 18, x + 4, 18, BLACK);
+    EPD_DrawLine(x - 6, 19, x + 6, 19, BLACK);
+    EPD_DrawLine(x - 8, 20, x + 8, 20, BLACK);
+    EPD_DrawRectangle(x - 2, 28, x + 2, 34, WHITE, 1);
+  }
+  else if (icon == PAGE_ICON_XP)
+  {
+    // Growing plant silhouette.
+    EPD_DrawRectangle(x - 1, 23, x + 1, 35, BLACK, 1);
+    EPD_DrawLine(x - 1, 24, x - 7, 20, BLACK);
+    EPD_DrawLine(x - 2, 23, x - 7, 19, BLACK);
+    EPD_DrawLine(x + 1, 27, x + 7, 23, BLACK);
+    EPD_DrawLine(x + 2, 26, x + 7, 22, BLACK);
+    EPD_DrawLine(x, 23, x, 16, BLACK);
+    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
+    EPD_DrawLine(x - 3, 18, x + 3, 18, BLACK);
+  }
+  else if (icon == PAGE_ICON_BOSS)
+  {
+    // Compact filled dragon-head silhouette.
+    EPD_DrawCircle(x - 1, 25, 8, BLACK, 1);
+    EPD_DrawLine(x - 7, 18, x - 10, 14, BLACK);
+    EPD_DrawLine(x - 7, 19, x - 9, 14, BLACK);
+    EPD_DrawLine(x + 4, 18, x + 8, 14, BLACK);
+    EPD_DrawLine(x + 5, 19, x + 9, 14, BLACK);
+    EPD_DrawRectangle(x + 5, 23, x + 11, 28, BLACK, 1);
+    EPD_DrawLine(x + 10, 29, x + 13, 29, BLACK);
+    EPD_DrawLine(x + 7, 31, x + 10, 34, BLACK);
+    EPD_DrawLine(x + 3, 31, x + 5, 35, BLACK);
+    EPD_DrawLine(x - 4, 27, x - 2, 28, WHITE);
+  }
+  else if (icon == PAGE_ICON_ACHIEVEMENT)
+  {
+    // Filled five-point star silhouette.
+    EPD_DrawLine(x, 15, x, 15, BLACK);
+    EPD_DrawLine(x - 1, 16, x + 1, 16, BLACK);
+    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
+    EPD_DrawLine(x - 3, 18, x + 3, 18, BLACK);
+    EPD_DrawLine(x - 4, 19, x + 4, 19, BLACK);
+    EPD_DrawLine(x - 5, 20, x + 5, 20, BLACK);
+    EPD_DrawLine(x - 8, 21, x + 8, 21, BLACK);
+    EPD_DrawLine(x - 8, 22, x + 8, 22, BLACK);
+    EPD_DrawLine(x - 7, 23, x + 7, 23, BLACK);
+    EPD_DrawLine(x - 6, 24, x + 6, 24, BLACK);
+    EPD_DrawLine(x - 5, 25, x + 5, 25, BLACK);
+    EPD_DrawLine(x - 6, 26, x + 6, 26, BLACK);
+    EPD_DrawLine(x - 7, 27, x + 7, 27, BLACK);
+    EPD_DrawLine(x - 6, 28, x + 6, 28, BLACK);
+    EPD_DrawLine(x - 5, 29, x + 5, 29, BLACK);
+    EPD_DrawLine(x - 4, 30, x + 4, 30, BLACK);
+    EPD_DrawLine(x - 3, 31, x + 3, 31, BLACK);
+    EPD_DrawLine(x - 2, 32, x + 2, 32, BLACK);
+    EPD_DrawLine(x - 1, 33, x + 1, 33, BLACK);
+  }
+  else
+  {
+    // Filled bug silhouette with antennae and legs.
+    EPD_DrawLine(x - 4, 17, x - 8, 14, BLACK);
+    EPD_DrawLine(x + 4, 17, x + 8, 14, BLACK);
+    EPD_DrawCircle(x, 25, 7, BLACK, 1);
+    EPD_DrawLine(x, 18, x, 32, WHITE);
+    EPD_DrawLine(x - 7, 21, x - 11, 19, BLACK);
+    EPD_DrawLine(x - 7, 25, x - 12, 25, BLACK);
+    EPD_DrawLine(x - 7, 29, x - 11, 32, BLACK);
+    EPD_DrawLine(x + 7, 21, x + 11, 19, BLACK);
+    EPD_DrawLine(x + 7, 25, x + 12, 25, BLACK);
+    EPD_DrawLine(x + 7, 29, x + 11, 32, BLACK);
+  }
+}
+
 void test_title()
 {
 //  EPD_GPIOInit();
@@ -915,8 +1042,9 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   EPD_Clear_R26A6H();
 
   snprintf(line, sizeof(line), "Welcome %s!", stats.playerName);
-  EPD_ShowString(20, 12, line, 24, BLACK);
-  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  draw_page_icon(PAGE_ICON_HOME);
+  EPD_ShowString(50, 12, line, 24, BLACK);
+  EPD_DrawLine(20, 42, 760, 42, BLACK);
   snprintf(line, sizeof(line), "Total level: %d", stats.overallLevel);
   EPD_ShowString(20, 58, line, 16, BLACK);
   snprintf(line, sizeof(line), "XP this week: %ld", stats.weeklyXp);
@@ -928,11 +1056,11 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   snprintf(line, sizeof(line), "Loot this week: %ld gp", stats.weeklyLootValue);
   EPD_ShowString(330, 90, line, 16, BLACK);
 
-  EPD_DrawLine(20, 120, 772, 120, BLACK);
+  EPD_DrawLine(20, 120, 760, 120, BLACK);
   EPD_ShowString(20, 132, "Latest personal achievement", 16, BLACK);
   EPD_ShowString(20, 162, stats.latestAchievement[0] != '\0' ?
                 stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
-  EPD_ShowString(20, 224, "UP/DOWN: screens", 16, BLACK);
+  draw_navigation_icons();
 
   EPD_Display(ImageBW);
   EPD_PartUpdate();
@@ -984,9 +1112,10 @@ void show_xp_graph()
   EPD_Display_Clear();
   EPD_Update();
   EPD_Clear_R26A6H();
-  EPD_ShowString(20, 12, "XP PROGRESSION", 24, BLACK);
+  draw_page_icon(PAGE_ICON_XP);
+  EPD_ShowString(50, 12, "XP PROGRESSION", 24, BLACK);
   EPD_ShowString(500, 16, rangeName, 16, BLACK);
-  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  EPD_DrawLine(20, 42, 760, 42, BLACK);
 
   const uint16_t left = 58, top = 62, right = 760, bottom = 232;
   EPD_DrawLine(left, top, left, bottom, BLACK);
@@ -1015,7 +1144,7 @@ void show_xp_graph()
     snprintf(line, sizeof(line), "XP: %ld", xp_points[xp_point_count - 1].xp);
     EPD_ShowString(20, 48, line, 16, BLACK);
   }
-  EPD_ShowString(20, 244, "UP/DOWN: screens  CLICK: range  TOP: home", 16, BLACK);
+  draw_navigation_icons();
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
@@ -1155,15 +1284,17 @@ void show_loot_screen()
   EPD_Clear_R26A6H();
   if (!droptracker_ok || latest_drop_count == 0)
   {
-    EPD_ShowString(20, 12, "LAST BOSS LOOT", 24, BLACK);
-    EPD_DrawLine(20, 42, 772, 42, BLACK);
+    draw_page_icon(PAGE_ICON_BOSS);
+    EPD_ShowString(50, 12, "LAST BOSS LOOT", 24, BLACK);
+    EPD_DrawLine(20, 42, 760, 42, BLACK);
     EPD_ShowString(245, 125, "NO DROPTRACKER DATA", 16, BLACK);
   }
   else
   {
     BossPage &page = boss_pages[boss_page_index];
-    EPD_ShowString(20, 12, page.bossName, 24, BLACK);
-    EPD_DrawLine(20, 42, 772, 42, BLACK);
+    draw_page_icon(PAGE_ICON_BOSS);
+    EPD_ShowString(50, 12, page.bossName, 24, BLACK);
+    EPD_DrawLine(20, 42, 760, 42, BLACK);
     if (page.statsOk)
     {
       snprintf(line, sizeof(line), "Total KC: %ld", page.stats.kills);
@@ -1177,7 +1308,7 @@ void show_loot_screen()
       snprintf(line, sizeof(line), "Dry: %ld KC", page.dryRunKc);
       EPD_ShowString(560, 74, line, 16, BLACK);
     }
-    EPD_DrawLine(20, 98, 772, 98, BLACK);
+    EPD_DrawLine(20, 98, 760, 98, BLACK);
     EPD_ShowString(20, 106, "Latest tracked loot", 16, BLACK);
     EPD_ShowString(20, 130, "Qty", 16, BLACK);
     EPD_ShowString(80, 130, "Item", 16, BLACK);
@@ -1201,9 +1332,7 @@ void show_loot_screen()
     snprintf(line, sizeof(line), "Kill loot total: %ld gp", batchValue);
     EPD_ShowString(500, 224, line, 16, BLACK);
   }
-  snprintf(line, sizeof(line), "UP/DOWN: screens  CLICK: boss %d/%d  TOP: home",
-           boss_page_count == 0 ? 0 : boss_page_index + 1, boss_page_count);
-  EPD_ShowString(20, 244, line, 16, BLACK);
+  draw_navigation_icons();
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
@@ -1233,17 +1362,18 @@ void show_achievement_screen()
   EPD_Display_Clear();
   EPD_Update();
   EPD_Clear_R26A6H();
-  EPD_ShowString(20, 12, "Achievement", 24, BLACK);
-  EPD_DrawLine(20, 42, 772, 42, BLACK);
-  EPD_ShowString(20, 50, "Overall progress", 16, BLACK);
-  const uint16_t overallBarWidth = 340;
-  EPD_DrawRectangle(220, 48, 220 + overallBarWidth, 62, BLACK, 0);
+  draw_page_icon(PAGE_ICON_ACHIEVEMENT);
+  EPD_ShowString(50, 12, "Achievements", 24, BLACK);
+  EPD_DrawLine(20, 42, 760, 42, BLACK);
+  EPD_ShowString(330, 16, "Overall", 16, BLACK);
+  const uint16_t overallBarWidth = 210;
+  EPD_DrawRectangle(430, 12, 430 + overallBarWidth, 26, BLACK, 0);
   if (total_achievement_count > 0)
   {
     const uint16_t overallFill = (overallBarWidth - 2) * completed_achievement_total /
                                  total_achievement_count;
     if (overallFill > 0)
-      EPD_DrawRectangle(221, 49, 221 + overallFill, 61, BLACK, 1);
+      EPD_DrawRectangle(431, 13, 431 + overallFill, 25, BLACK, 1);
     snprintf(line, sizeof(line), "%u%% (%u/%u)",
              static_cast<unsigned int>(100 * completed_achievement_total /
                                        total_achievement_count),
@@ -1254,8 +1384,8 @@ void show_achievement_screen()
   {
     snprintf(line, sizeof(line), "unknown");
   }
-  EPD_ShowString(580, 50, line, 16, BLACK);
-  EPD_ShowString(20, 70, "Closest to completion", 16, BLACK);
+  EPD_ShowString(650, 16, line, 16, BLACK);
+  EPD_ShowString(20, 50, "Closest to completion", 16, BLACK);
 
   if (achievement_progress_count == 0)
   {
@@ -1265,7 +1395,7 @@ void show_achievement_screen()
   {
     for (size_t i = 0; i < achievement_progress_count; i++)
     {
-      const uint16_t y = 94 + static_cast<uint16_t>(i * 18);
+      const uint16_t y = 72 + static_cast<uint16_t>(i * 18);
       char shortName[39] = {0};
       strncpy(shortName, achievement_progress[i].name, sizeof(shortName) - 1);
       EPD_ShowString(20, y, shortName, 16, BLACK);
@@ -1277,24 +1407,25 @@ void show_achievement_screen()
     }
   }
 
-  EPD_DrawLine(20, 180, 772, 180, BLACK);
-  EPD_ShowString(20, 186, "Latest achievements", 16, BLACK);
+  EPD_DrawLine(20, 166, 760, 166, BLACK);
+  EPD_ShowString(20, 172, "Latest achievements", 16, BLACK);
   if (completed_achievement_count == 0)
   {
-    EPD_ShowString(20, 208, "No completed achievements available", 16, BLACK);
+    EPD_ShowString(20, 194, "No completed achievements available", 16, BLACK);
   }
   else
   {
     for (size_t i = 0; i < completed_achievement_count; i++)
     {
-      const uint16_t y = 208 + static_cast<uint16_t>(i * 18);
+      const uint16_t y = 194 + static_cast<uint16_t>(i * 18);
       snprintf(line, sizeof(line), "- %s", completed_achievements[i].name);
       EPD_ShowString(20, y, line, 16, BLACK);
       char date[11] = {0};
       strncpy(date, completed_achievements[i].completedAt, sizeof(date) - 1);
-      EPD_ShowString(650, y, date, 16, BLACK);
+      EPD_ShowString(620, y, date, 16, BLACK);
     }
   }
+  draw_navigation_icons();
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
@@ -1308,8 +1439,9 @@ void show_debug_screen()
   EPD_Display_Clear();
   EPD_Update();
   EPD_Clear_R26A6H();
-  EPD_ShowString(20, 12, "API DEBUG", 24, BLACK);
-  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  draw_page_icon(PAGE_ICON_DEBUG);
+  EPD_ShowString(50, 12, "API DEBUG", 24, BLACK);
+  EPD_DrawLine(20, 42, 760, 42, BLACK);
   EPD_ShowString(20, 64, "Jagex Hiscores", 16, BLACK);
   EPD_ShowString(300, 64, dashboard_stats.hiscoresOk ? "ONLINE" : "FAIL", 16, BLACK);
   EPD_ShowString(20, 96, "Wise Old Man", 16, BLACK);
@@ -1320,7 +1452,7 @@ void show_debug_screen()
                  16, BLACK);
   EPD_ShowString(20, 160, "OSRS Wiki", 16, BLACK);
   EPD_ShowString(300, 160, wiki_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
-  EPD_ShowString(20, 224, "CLICK: refresh  UP/DOWN: screens  TOP: home", 16, BLACK);
+  draw_navigation_icons();
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
