@@ -1255,7 +1255,7 @@ void show_achievement_screen()
     snprintf(line, sizeof(line), "unknown");
   }
   EPD_ShowString(580, 50, line, 16, BLACK);
-  EPD_ShowString(20, 72, "Closest to completion", 16, BLACK);
+  EPD_ShowString(20, 70, "Closest to completion", 16, BLACK);
 
   if (achievement_progress_count == 0)
   {
@@ -1265,7 +1265,7 @@ void show_achievement_screen()
   {
     for (size_t i = 0; i < achievement_progress_count; i++)
     {
-      const uint16_t y = 90 + static_cast<uint16_t>(i * 18);
+      const uint16_t y = 94 + static_cast<uint16_t>(i * 18);
       char shortName[39] = {0};
       strncpy(shortName, achievement_progress[i].name, sizeof(shortName) - 1);
       EPD_ShowString(20, y, shortName, 16, BLACK);

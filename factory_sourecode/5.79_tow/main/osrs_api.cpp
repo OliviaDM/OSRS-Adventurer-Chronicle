@@ -31,7 +31,7 @@ String urlEncode(const char *value) {
   return result;
 }
 
-bool getJson(const String &url, JsonDocument &document) {
+bool getJson(const String &url, JsonDocument &document, JsonDocument *filter = nullptr) {
   WiFiClientSecure client;
   // Certificate pinning/root CA storage will be added before production use.
   client.setInsecure();
@@ -62,7 +62,9 @@ bool getJson(const String &url, JsonDocument &document) {
     return false;
   }
 
-  const DeserializationError error = deserializeJson(document, payload);
+  const DeserializationError error = filter == nullptr
+      ? deserializeJson(document, payload)
+      : deserializeJson(document, payload, DeserializationOption::Filter(*filter));
   if (error) {
     Serial.printf("OSRS API: JSON parse failed: %s\n", error.c_str());
     return false;
@@ -425,10 +427,17 @@ bool osrsFetchAchievements(const char *playerName,
       maxProgress == 0 || maxCompleted == 0) return false;
 
   const String encodedPlayer = urlEncode(playerName);
-  DynamicJsonDocument progressDocument(49152);
+  DynamicJsonDocument progressDocument(32768);
   DynamicJsonDocument completedDocument(49152);
+  DynamicJsonDocument progressFilter(1024);
+  progressFilter[0]["name"] = true;
+  progressFilter[0]["threshold"] = true;
+  progressFilter[0]["currentValue"] = true;
+  progressFilter[0]["relativeProgress"] = true;
+  progressFilter[0]["legacy"] = true;
   const bool progressOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
-                                  "/achievements/progress", progressDocument);
+                                  "/achievements/progress", progressDocument,
+                                  &progressFilter);
   const bool completedOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
                                    "/achievements", completedDocument);
 
