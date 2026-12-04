@@ -2,8 +2,10 @@
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <math.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <stdlib.h>
 #include <time.h>
 
 namespace {
@@ -31,6 +33,86 @@ String urlEncode(const char *value) {
     }
   }
   return result;
+}
+
+const char *skipExpressionSpaces(const char *cursor) {
+  while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n') cursor++;
+  return cursor;
+}
+
+bool parseExpression(const char *&cursor, double &value);
+
+bool parseExpressionFactor(const char *&cursor, double &value) {
+  cursor = skipExpressionSpaces(cursor);
+  if (*cursor == '+' || *cursor == '-') {
+    const char sign = *cursor++;
+    if (!parseExpressionFactor(cursor, value)) return false;
+    if (sign == '-') value = -value;
+    return true;
+  }
+  if (*cursor == '(') {
+    cursor++;
+    if (!parseExpression(cursor, value)) return false;
+    cursor = skipExpressionSpaces(cursor);
+    if (*cursor != ')') return false;
+    cursor++;
+    return true;
+  }
+  char *end = nullptr;
+  value = strtod(cursor, &end);
+  if (end == cursor) return false;
+  cursor = end;
+  return true;
+}
+
+bool parseExpressionTerm(const char *&cursor, double &value) {
+  if (!parseExpressionFactor(cursor, value)) return false;
+  while (true) {
+    cursor = skipExpressionSpaces(cursor);
+    const char operation = *cursor;
+    if (operation != '*' && operation != '/') break;
+    cursor++;
+    double right = 0.0;
+    if (!parseExpressionFactor(cursor, right)) return false;
+    if (operation == '*') value *= right;
+    else {
+      if (right == 0.0) return false;
+      value /= right;
+    }
+  }
+  return true;
+}
+
+bool parseExpression(const char *&cursor, double &value) {
+  if (!parseExpressionTerm(cursor, value)) return false;
+  while (true) {
+    cursor = skipExpressionSpaces(cursor);
+    const char operation = *cursor;
+    if (operation != '+' && operation != '-') break;
+    cursor++;
+    double right = 0.0;
+    if (!parseExpressionTerm(cursor, right)) return false;
+    if (operation == '+') value += right;
+    else value -= right;
+  }
+  return true;
+}
+
+bool evaluateWikiExpression(const String &raw, double &value) {
+  const int expressionStart = raw.indexOf("#expr:");
+  if (expressionStart < 0) return false;
+  String expression = raw.substring(expressionStart + 6);
+  const int templateEnd = expression.indexOf("}}");
+  if (templateEnd >= 0) expression = expression.substring(0, templateEnd);
+  const int optionEnd = expression.indexOf('|');
+  if (optionEnd >= 0) expression = expression.substring(0, optionEnd);
+  expression.trim();
+  if (expression.length() == 0) return false;
+
+  const char *cursor = expression.c_str();
+  if (!parseExpression(cursor, value)) return false;
+  cursor = skipExpressionSpaces(cursor);
+  return *cursor == '\0' && isfinite(value) && value > 0.0;
 }
 
 bool getJson(const String &url, JsonDocument &document, JsonDocument *filter = nullptr) {
@@ -435,7 +517,14 @@ bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
     if (rarityEnd < 0) rarityEnd = line.length();
     String rarity = line.substring(rarityStart + 8, rarityEnd);
     rarity.trim();
-    if (rarity.indexOf("#expr") >= 0) rarity = "Wiki formula";
+    if (rarity.indexOf("#expr") >= 0) {
+      double chance = 0.0;
+      if (evaluateWikiExpression(rarity, chance)) {
+        rarity = String("1/") + String(1.0 / chance, 1);
+      } else {
+        rarity = "Wiki formula";
+      }
+    }
     strncpy(drops[i].dropRate, rarity.c_str(), sizeof(drops[i].dropRate) - 1);
     drops[i].dropRate[sizeof(drops[i].dropRate) - 1] = '\0';
 
