@@ -10,6 +10,7 @@
 #include "FS.h"
 #include "SD.h"
 #include <WiFi.h>
+#include <Preferences.h>
 #include "osrs_api.h"
 #include "config.h"
 
@@ -115,8 +116,31 @@ int8_t scenario_ctl4;
 int sleep_num; //进去睡眠计数
 bool test_flag = false;
 bool dashboard_mode = false;
+enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT };
+enum XpGraphRange { XP_DAILY_WEEK, XP_WEEKLY_TWO_MONTHS, XP_MONTHLY_YEAR };
+DashboardScreen dashboard_screen = DASHBOARD_HOME;
+XpGraphRange xp_graph_range = XP_DAILY_WEEK;
+OsrsPlayerStats dashboard_stats;
+bool dashboard_request_ok = false;
+OsrsXpPoint xp_points[64];
+size_t xp_point_count = 0;
+bool xp_history_ok = false;
+DropTrackerDrop latest_drops[16];
+size_t latest_drop_count = 0;
+bool droptracker_ok = false;
+OsrsBossStats latest_boss_stats;
+bool boss_stats_ok = false;
+long dry_run_kc = 0;
+const unsigned long kWiseOldManUpdateIntervalMs = 12UL * 60UL * 60UL * 1000UL;
+unsigned long wiseOldManLastUpdate = 0;
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk);
+void show_xp_graph();
+void handle_dashboard_key(uint8_t key);
+void load_xp_graph();
+void show_loot_screen();
+void load_loot_screen();
+void update_dry_run();
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -682,20 +706,25 @@ void setup()
   scenario_ctl3 = 0;
   scenario_ctl4 = 0;
 
-  OsrsPlayerStats stats;
-  bool requestOk = false;
+  osrsApiReset(dashboard_stats);
+  dashboard_request_ok = false;
   if (connect_osrs_wifi())
   {
-    requestOk = osrsFetchDashboard(CONFIG_OSRS_PLAYER, stats);
+    osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
+    wiseOldManLastUpdate = millis();
+    dashboard_request_ok = osrsFetchDashboard(CONFIG_OSRS_PLAYER, dashboard_stats);
+    dashboard_stats.dropTrackerOk = osrsFetchDropTrackerSummary(
+        CONFIG_OSRS_PLAYER, CONFIG_DROPTRACKER_API_KEY,
+        dashboard_stats.weeklyLootValue, dashboard_stats.latestAchievement,
+        sizeof(dashboard_stats.latestAchievement));
   }
   else
   {
-    osrsApiReset(stats);
-    strncpy(stats.playerName, CONFIG_OSRS_PLAYER, sizeof(stats.playerName) - 1);
+    strncpy(dashboard_stats.playerName, CONFIG_OSRS_PLAYER, sizeof(dashboard_stats.playerName) - 1);
   }
-  show_osrs_dashboard(stats, requestOk);
+  show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
   dashboard_mode = true;
-  test_flag = true;
+  test_flag = false;
 
 }
 
@@ -863,38 +892,315 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   EPD_Update();
   EPD_Clear_R26A6H();
 
-  EPD_ShowString(20, 12, "OSRS ADVENTURER DASHBOARD", 24, BLACK);
+  snprintf(line, sizeof(line), "Welcome %s!", stats.playerName);
+  EPD_ShowString(20, 12, line, 24, BLACK);
   EPD_DrawLine(20, 42, 772, 42, BLACK);
-  snprintf(line, sizeof(line), "Player: %s", stats.playerName);
-  EPD_ShowString(20, 52, line, 16, BLACK);
-  EPD_ShowString(20, 78, requestOk ? "API: ONLINE" : "API: OFFLINE", 16, BLACK);
-  EPD_ShowString(20, 108, "Hiscores", 16, BLACK);
-  EPD_ShowString(220, 108, stats.hiscoresOk ? "OK" : "FAIL", 16, BLACK);
-  EPD_ShowString(20, 134, "Wise Old Man", 16, BLACK);
-  EPD_ShowString(220, 134, stats.wiseOldManOk ? "OK" : "FAIL", 16, BLACK);
+  snprintf(line, sizeof(line), "Total level: %d", stats.overallLevel);
+  EPD_ShowString(20, 58, line, 16, BLACK);
+  snprintf(line, sizeof(line), "XP this week: %ld", stats.weeklyXp);
+  EPD_ShowString(270, 58, line, 16, BLACK);
+  snprintf(line, sizeof(line), "EHP this week: %.1f", stats.weeklyEhp);
+  EPD_ShowString(545, 58, line, 16, BLACK);
+  snprintf(line, sizeof(line), "Total boss kills: %ld", stats.totalBossKills);
+  EPD_ShowString(20, 90, line, 16, BLACK);
+  snprintf(line, sizeof(line), "Loot this week: %ld gp", stats.weeklyLootValue);
+  EPD_ShowString(330, 90, line, 16, BLACK);
 
-  snprintf(line, sizeof(line), "Overall: %d", stats.overallLevel);
-  EPD_ShowString(330, 52, line, 16, BLACK);
-  snprintf(line, sizeof(line), "XP: %ld", stats.overallXp);
-  EPD_ShowString(330, 78, line, 16, BLACK);
-  snprintf(line, sizeof(line), "Rank: %ld", stats.overallRank);
-  EPD_ShowString(330, 104, line, 16, BLACK);
-  snprintf(line, sizeof(line), "Combat: %d", stats.combatLevel);
-  EPD_ShowString(330, 130, line, 16, BLACK);
-  snprintf(line, sizeof(line), "EHP: %.1f  EHB: %.1f", stats.ehp, stats.ehb);
-  EPD_ShowString(330, 156, line, 16, BLACK);
-
-  EPD_DrawLine(20, 184, 772, 184, BLACK);
-  snprintf(line, sizeof(line), "Atk %d   Str %d   Def %d",
-           stats.attackLevel, stats.strengthLevel, stats.defenceLevel);
-  EPD_ShowString(20, 198, line, 16, BLACK);
-  snprintf(line, sizeof(line), "Rng %d   Mag %d", stats.rangedLevel, stats.magicLevel);
-  EPD_ShowString(20, 224, line, 16, BLACK);
-  EPD_ShowString(500, 224, "OSRS API LIVE", 16, BLACK);
+  EPD_DrawLine(20, 120, 772, 120, BLACK);
+  EPD_ShowString(20, 132, "Latest personal achievement", 16, BLACK);
+  EPD_ShowString(20, 162, stats.latestAchievement[0] != '\0' ?
+                stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
+  EPD_ShowString(20, 224, requestOk ? "WOM / Hiscores: ONLINE" : "WOM / Hiscores: OFFLINE", 16, BLACK);
+  EPD_ShowString(540, 224, stats.dropTrackerOk ? "DropTracker: ONLINE" : "DropTracker: OFFLINE", 16, BLACK);
 
   EPD_Display(ImageBW);
   EPD_PartUpdate();
   EPD_DeepSleep();
+}
+
+void load_xp_graph()
+{
+  xp_point_count = 0;
+  xp_history_ok = false;
+  const char *period = "week";
+  size_t targetPoints = 7;
+  if (xp_graph_range == XP_WEEKLY_TWO_MONTHS)
+  {
+    period = "two-months";
+    targetPoints = 9;
+  }
+  else if (xp_graph_range == XP_MONTHLY_YEAR)
+  {
+    period = "year";
+    targetPoints = 12;
+  }
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    xp_history_ok = osrsFetchXpTimeline(CONFIG_OSRS_PLAYER, period,
+                                         xp_points, 64, xp_point_count);
+    if (xp_history_ok && xp_point_count > targetPoints)
+    {
+      for (size_t i = 0; i < targetPoints; i++)
+      {
+        const size_t sourceIndex = (i * (xp_point_count - 1)) / (targetPoints - 1);
+        xp_points[i] = xp_points[sourceIndex];
+      }
+      xp_point_count = targetPoints;
+    }
+  }
+}
+
+void show_xp_graph()
+{
+  char line[64];
+  const char *rangeName = "DAILY / 7 DAYS";
+  if (xp_graph_range == XP_WEEKLY_TWO_MONTHS) rangeName = "WEEKLY / 2 MONTHS";
+  else if (xp_graph_range == XP_MONTHLY_YEAR) rangeName = "MONTHLY / 1 YEAR";
+
+  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+  EPD_Display_Clear();
+  EPD_Update();
+  EPD_Clear_R26A6H();
+  EPD_ShowString(20, 12, "XP PROGRESSION", 24, BLACK);
+  EPD_ShowString(500, 16, rangeName, 16, BLACK);
+  EPD_DrawLine(20, 42, 772, 42, BLACK);
+
+  const uint16_t left = 58, top = 62, right = 760, bottom = 232;
+  EPD_DrawLine(left, top, left, bottom, BLACK);
+  EPD_DrawLine(left, bottom, right, bottom, BLACK);
+  if (!xp_history_ok || xp_point_count == 0)
+  {
+    EPD_ShowString(230, 125, "NO WISE OLD MAN HISTORY", 16, BLACK);
+  }
+  else
+  {
+    long minXp = xp_points[0].xp, maxXp = xp_points[0].xp;
+    for (size_t i = 1; i < xp_point_count; i++)
+    {
+      if (xp_points[i].xp < minXp) minXp = xp_points[i].xp;
+      if (xp_points[i].xp > maxXp) maxXp = xp_points[i].xp;
+    }
+    if (maxXp == minXp) maxXp = minXp + 1;
+    for (size_t i = 1; i < xp_point_count; i++)
+    {
+      const uint16_t x1 = left + ((right - left) * (i - 1)) / (xp_point_count - 1);
+      const uint16_t x2 = left + ((right - left) * i) / (xp_point_count - 1);
+      const uint16_t y1 = bottom - ((bottom - top) * (xp_points[i - 1].xp - minXp)) / (maxXp - minXp);
+      const uint16_t y2 = bottom - ((bottom - top) * (xp_points[i].xp - minXp)) / (maxXp - minXp);
+      EPD_DrawLine(x1, y1, x2, y2, BLACK);
+    }
+    snprintf(line, sizeof(line), "XP: %ld", xp_points[xp_point_count - 1].xp);
+    EPD_ShowString(20, 48, line, 16, BLACK);
+  }
+  EPD_ShowString(20, 244, "UP/DOWN: screens  CLICK: range  TOP: home", 16, BLACK);
+  EPD_Display(ImageBW);
+  EPD_PartUpdate();
+  EPD_DeepSleep();
+}
+
+void load_loot_screen()
+{
+  latest_drop_count = 0;
+  droptracker_ok = osrsFetchLatestDrops(CONFIG_OSRS_PLAYER,
+                                       CONFIG_DROPTRACKER_API_KEY,
+                                       latest_drops, 16, latest_drop_count);
+  // Refresh Wise Old Man before reading boss KC so recent kills are included.
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
+  }
+  boss_stats_ok = false;
+  if (droptracker_ok && latest_drop_count > 0)
+  {
+    char metric[32] = {0};
+    size_t metricLength = 0;
+    for (const char *p = latest_drops[0].bossName;
+         *p != '\0' && metricLength < sizeof(metric) - 1; p++)
+    {
+      const char c = *p;
+      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+      {
+        metric[metricLength++] = (c >= 'A' && c <= 'Z') ? (c + ('a' - 'A')) : c;
+      }
+      else if (metricLength > 0 && metric[metricLength - 1] != '_')
+      {
+        metric[metricLength++] = '_';
+      }
+    }
+    while (metricLength > 0 && metric[metricLength - 1] == '_')
+      metric[--metricLength] = '\0';
+    boss_stats_ok = osrsFetchBossStats(CONFIG_OSRS_PLAYER, metric, latest_boss_stats);
+    osrsEnrichDropRates(latest_drops[0].bossName, latest_drops, latest_drop_count);
+    if (boss_stats_ok)
+    {
+      long observedLootKills = 0;
+      long observedTimestamps[16] = {0};
+      size_t observedTimestampCount = 0;
+      for (size_t i = 0; i < latest_drop_count; i++)
+      {
+        if (strcmp(latest_drops[i].bossName, latest_drops[0].bossName) != 0) continue;
+        bool alreadyCounted = false;
+        for (size_t j = 0; j < observedTimestampCount; j++)
+        {
+          if (observedTimestamps[j] == latest_drops[i].receivedAt)
+          {
+            alreadyCounted = true;
+            break;
+          }
+        }
+        if (!alreadyCounted && observedTimestampCount < 16)
+        {
+          observedTimestamps[observedTimestampCount++] = latest_drops[i].receivedAt;
+          observedLootKills++;
+        }
+      }
+      // DropTracker can see a kill before the next Hiscores/WOM snapshot.
+      if (observedLootKills > latest_boss_stats.weeklyKills)
+        latest_boss_stats.weeklyKills = observedLootKills;
+      update_dry_run();
+    }
+  }
+}
+
+void update_dry_run()
+{
+  if (!boss_stats_ok || latest_drop_count == 0) return;
+
+  char key[15];
+  snprintf(key, sizeof(key), "r%ld", latest_drops[0].bossId);
+  Preferences preferences;
+  preferences.begin("osrs", false);
+  long lastRareKc = preferences.getLong(key, -1);
+  const long latestTimestamp = latest_drops[0].receivedAt;
+  bool latestKillWasRare = false;
+  for (size_t i = 0; i < latest_drop_count; i++)
+  {
+    if (latest_drops[i].receivedAt == latestTimestamp && latest_drops[i].isRare)
+    {
+      latestKillWasRare = true;
+      break;
+    }
+  }
+  if (latestKillWasRare)
+  {
+    lastRareKc = latest_boss_stats.kills;
+    preferences.putLong(key, lastRareKc);
+  }
+  preferences.end();
+
+  // Before the first rare is observed locally, use the boss's total KC.
+  if (lastRareKc < 0) lastRareKc = 0;
+  dry_run_kc = latest_boss_stats.kills - lastRareKc;
+  if (dry_run_kc < 0) dry_run_kc = 0;
+}
+
+void show_loot_screen()
+{
+  char line[64];
+  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+  EPD_Display_Clear();
+  EPD_Update();
+  EPD_Clear_R26A6H();
+  if (!droptracker_ok || latest_drop_count == 0)
+  {
+    EPD_ShowString(20, 12, "LAST BOSS LOOT", 24, BLACK);
+    EPD_DrawLine(20, 42, 772, 42, BLACK);
+    EPD_ShowString(245, 125, "NO DROPTRACKER DATA", 16, BLACK);
+  }
+  else
+  {
+    const long latestTimestamp = latest_drops[0].receivedAt;
+    EPD_ShowString(20, 12, latest_drops[0].bossName, 24, BLACK);
+    EPD_DrawLine(20, 42, 772, 42, BLACK);
+    if (boss_stats_ok)
+    {
+      snprintf(line, sizeof(line), "Total KC: %ld", latest_boss_stats.kills);
+      EPD_ShowString(20, 50, line, 16, BLACK);
+      snprintf(line, sizeof(line), "Week KC %ld  EHB %.1f", latest_boss_stats.weeklyKills,
+               latest_boss_stats.ehb);
+      EPD_ShowString(300, 50, line, 16, BLACK);
+      snprintf(line, sizeof(line), "Rank %ld  Change %+ld", latest_boss_stats.rank,
+               latest_boss_stats.rankChange);
+      EPD_ShowString(300, 74, line, 16, BLACK);
+      snprintf(line, sizeof(line), "Dry: %ld KC", dry_run_kc);
+      EPD_ShowString(560, 74, line, 16, BLACK);
+    }
+    EPD_DrawLine(20, 98, 772, 98, BLACK);
+    EPD_ShowString(20, 106, "Latest tracked loot", 16, BLACK);
+    uint16_t y = 130;
+    long batchValue = 0;
+    for (size_t i = 0; i < latest_drop_count && y < 220; i++)
+    {
+      if (latest_drops[i].receivedAt != latestTimestamp) continue;
+      snprintf(line, sizeof(line), "%ldx %-14s %s %ld",
+               latest_drops[i].quantity, latest_drops[i].itemName,
+               latest_drops[i].dropRate, latest_drops[i].totalValue);
+      EPD_ShowString(20, y, line, 16, BLACK);
+      batchValue += latest_drops[i].totalValue;
+      y += 24;
+    }
+    snprintf(line, sizeof(line), "Kill loot total: %ld gp", batchValue);
+    EPD_ShowString(500, 224, line, 16, BLACK);
+  }
+  EPD_ShowString(20, 244, "UP/DOWN: screens  TOP: home", 16, BLACK);
+  EPD_Display(ImageBW);
+  EPD_PartUpdate();
+  EPD_DeepSleep();
+}
+
+void handle_dashboard_key(uint8_t key)
+{
+  switch (key)
+  {
+    case 1:
+      dashboard_screen = DASHBOARD_HOME;
+      show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+      break;
+    case 2:
+      if (dashboard_screen != DASHBOARD_HOME)
+      {
+        dashboard_screen = DASHBOARD_HOME;
+        show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+      }
+      break;
+    case 3:
+    case 4:
+      if (key == 3)
+        dashboard_screen = static_cast<DashboardScreen>((dashboard_screen + 2) % 3);
+      else
+        dashboard_screen = static_cast<DashboardScreen>((dashboard_screen + 1) % 3);
+      if (dashboard_screen == DASHBOARD_XP)
+      {
+        load_xp_graph();
+        show_xp_graph();
+      }
+      else if (dashboard_screen == DASHBOARD_LOOT)
+      {
+        load_loot_screen();
+        show_loot_screen();
+      }
+      else show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+      break;
+    case 5:
+      if (dashboard_screen == DASHBOARD_XP)
+      {
+        xp_graph_range = static_cast<XpGraphRange>((xp_graph_range + 1) % 3);
+        load_xp_graph();
+        show_xp_graph();
+      }
+      else if (dashboard_screen == DASHBOARD_LOOT)
+      {
+        load_loot_screen();
+        show_loot_screen();
+      }
+      break;
+    default:
+      break;
+  }
 }
 
 void ble_test()
@@ -1216,7 +1522,15 @@ void loop()
   test_task();
   if (dashboard_mode)
   {
-    delay(100);
+    if (millis() - wiseOldManLastUpdate >= kWiseOldManUpdateIntervalMs &&
+        WiFi.status() == WL_CONNECTED)
+    {
+      osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
+      wiseOldManLastUpdate = millis();
+    }
+    const uint8_t key = KEY_SCAN();
+    if (key != 0) handle_dashboard_key(key);
+    delay(50);
     return;
   }
   if (KEY_SCAN() != 0 && test_flag == false)

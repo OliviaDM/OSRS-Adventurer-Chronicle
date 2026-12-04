@@ -4,10 +4,13 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <time.h>
 
 namespace {
 const char *kHiscoresUrl = "https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player=";
 const char *kWiseOldManUrl = "https://api.wiseoldman.net/v2/players/";
+const char *kDropTrackerUrl = "https://api.droptracker.io/v2/players/";
+const char *kWikiApiUrl = "https://oldschool.runescape.wiki/api.php?action=parse&prop=wikitext&format=json&page=";
 const uint32_t kHttpTimeoutMs = 15000;
 
 String urlEncode(const char *value) {
@@ -66,6 +69,21 @@ bool getJson(const String &url, JsonDocument &document) {
   return true;
 }
 
+bool parseTimeline(JsonDocument &document, OsrsXpPoint *points,
+                   size_t maxPoints, size_t &pointCount) {
+  pointCount = 0;
+  JsonArray timeline = document.as<JsonArray>();
+  for (JsonObject item : timeline) {
+    if (pointCount >= maxPoints) break;
+    points[pointCount].xp = item["value"] | 0L;
+    const char *date = item["date"] | "";
+    strncpy(points[pointCount].date, date, sizeof(points[pointCount].date) - 1);
+    points[pointCount].date[sizeof(points[pointCount].date) - 1] = '\0';
+    pointCount++;
+  }
+  return pointCount > 0;
+}
+
 void parseHiscores(JsonDocument &document, OsrsPlayerStats &stats) {
   JsonArray skills = document["skills"].as<JsonArray>();
   for (JsonObject skill : skills) {
@@ -101,7 +119,24 @@ void parseWiseOldMan(JsonDocument &document, OsrsPlayerStats &stats) {
   stats.combatLevel = document["combatLevel"] | 0;
   stats.ehp = document["ehp"] | 0.0f;
   stats.ehb = document["ehb"] | 0.0f;
+  JsonObject bosses = document["latestSnapshot"]["data"]["bosses"].as<JsonObject>();
+  for (JsonPair entry : bosses) {
+    const long kills = entry.value()["kills"] | 0L;
+    if (kills > 0) stats.totalBossKills += kills;
+  }
   stats.wiseOldManOk = true;
+}
+
+void parseWiseOldManGains(JsonDocument &document, OsrsPlayerStats &stats) {
+  JsonObject overall = document["data"]["skills"]["overall"];
+  stats.weeklyXp = overall["experience"]["gained"] | 0L;
+  stats.weeklyEhp = overall["ehp"]["gained"] | 0.0f;
+  JsonObject bosses = document["data"]["bosses"].as<JsonObject>();
+  for (JsonPair entry : bosses) {
+    const long kills = entry.value()["kills"]["gained"] | 0L;
+    if (kills > 0) stats.weeklyBossKills += kills;
+  }
+  stats.weeklyStatsOk = true;
 }
 }  // namespace
 
@@ -123,6 +158,7 @@ bool osrsFetchDashboard(const char *playerName, OsrsPlayerStats &stats) {
   const String encodedPlayer = urlEncode(playerName);
   DynamicJsonDocument hiscoresDocument(16384);
   DynamicJsonDocument wiseOldManDocument(24576);
+  DynamicJsonDocument gainsDocument(32768);
 
   const bool hiscoresOk = getJson(String(kHiscoresUrl) + encodedPlayer, hiscoresDocument);
   if (hiscoresOk) {
@@ -134,6 +170,280 @@ bool osrsFetchDashboard(const char *playerName, OsrsPlayerStats &stats) {
     parseWiseOldMan(wiseOldManDocument, stats);
   }
 
+  const bool gainsOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
+                               "/gained?period=week", gainsDocument);
+  if (gainsOk) parseWiseOldManGains(gainsDocument, stats);
+
   stats.fetchedAt = millis();
-  return hiscoresOk || wiseOldManOk;
+  return hiscoresOk || wiseOldManOk || gainsOk;
+}
+
+bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
+                                 long &weeklyLootValue, char *achievement,
+                                 size_t achievementSize) {
+  weeklyLootValue = 0;
+  if (achievement != nullptr && achievementSize > 0) achievement[0] = '\0';
+  if (WiFi.status() != WL_CONNECTED || apiKey == nullptr || apiKey[0] == '\0') {
+    return false;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(kHttpTimeoutMs);
+  http.setTimeout(kHttpTimeoutMs);
+  const String url = String(kDropTrackerUrl) + urlEncode(playerName) + "?include=all";
+  if (!http.begin(client, url)) return false;
+  http.addHeader("Authorization", String("Bearer ") + apiKey);
+  http.addHeader("User-Agent", "OSRS-Adventurer-Chronicle/0.1");
+  const int status = http.GET();
+  if (status != HTTP_CODE_OK) {
+    Serial.printf("DropTracker: summary HTTP status %d\n", status);
+    http.end();
+    return false;
+  }
+  const String payload = http.getString();
+  http.end();
+
+  DynamicJsonDocument document(49152);
+  if (deserializeJson(document, payload)) return false;
+  JsonObject dropsObject = document["player"]["drops"];
+  JsonArray drops = dropsObject["drops"].as<JsonArray>();
+  const long newestTimestamp = dropsObject["to"] | 0L;
+  const long cutoff = newestTimestamp > 0 ? newestTimestamp - (7L * 24L * 60L * 60L) : 0L;
+  for (JsonObject item : drops) {
+    const long receivedAt = item["received_at"] | 0L;
+    if (newestTimestamp == 0 || receivedAt >= cutoff) {
+      weeklyLootValue += item["total_value"] | 0L;
+    }
+  }
+
+  JsonArray bests = document["player"]["personal_bests"]["bests"].as<JsonArray>();
+  if (achievement != nullptr && achievementSize > 0 && bests.size() > 0) {
+    const char *boss = bests[0]["npc_name"] | "Unknown boss";
+    const long bestMs = bests[0]["best_ms"] | 0L;
+    snprintf(achievement, achievementSize, "%s PB: %ld:%02ld",
+             boss, bestMs / 60000L, (bestMs / 1000L) % 60L);
+  }
+  return true;
+}
+
+bool osrsUpdateWiseOldMan(const char *playerName) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("Wise Old Man: Wi-Fi is not connected");
+    return false;
+  }
+
+  WiFiClientSecure client;
+  // Certificate pinning/root CA storage will be added before production use.
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(kHttpTimeoutMs);
+  http.setTimeout(kHttpTimeoutMs);
+
+  const String url = String(kWiseOldManUrl) + urlEncode(playerName);
+  if (!http.begin(client, url)) {
+    Serial.println("Wise Old Man: HTTP begin failed");
+    return false;
+  }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("User-Agent", "OSRS-Adventurer-Chronicle/0.1");
+
+  const int status = http.POST("");
+  const bool ok = status == HTTP_CODE_OK || status == HTTP_CODE_CREATED;
+  if (!ok) {
+    Serial.printf("Wise Old Man: update failed with HTTP status %d (%s)\n",
+                  status, http.errorToString(status).c_str());
+  } else {
+    Serial.println("Wise Old Man: player snapshot update requested");
+  }
+  http.end();
+  return ok;
+}
+
+bool osrsFetchXpTimeline(const char *playerName, const char *period,
+                         OsrsXpPoint *points, size_t maxPoints, size_t &pointCount) {
+  pointCount = 0;
+  if (WiFi.status() != WL_CONNECTED || points == nullptr || maxPoints == 0) return false;
+  const String encodedPlayer = urlEncode(playerName);
+  String url = String(kWiseOldManUrl) + encodedPlayer +
+               "/snapshots/timeline?metric=overall&period=" + period;
+  if (strcmp(period, "two-months") == 0) {
+    const time_t now = time(nullptr);
+    if (now > 1700000000) {
+      struct tm startTime;
+      struct tm endTime;
+      gmtime_r(&now, &endTime);
+      const time_t start = now - (60 * 24 * 60 * 60);
+      gmtime_r(&start, &startTime);
+      char startDate[11];
+      char endDate[11];
+      strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTime);
+      strftime(endDate, sizeof(endDate), "%Y-%m-%d", &endTime);
+      url = String(kWiseOldManUrl) + encodedPlayer +
+            "/snapshots/timeline?metric=overall&startDate=" + startDate +
+            "&endDate=" + endDate;
+    } else {
+      url = String(kWiseOldManUrl) + encodedPlayer +
+            "/snapshots/timeline?metric=overall&period=month";
+    }
+  }
+  DynamicJsonDocument document(32768);
+  if (!getJson(url, document)) return false;
+  return parseTimeline(document, points, maxPoints, pointCount);
+}
+
+bool osrsFetchLatestDrops(const char *playerName, const char *apiKey,
+                          DropTrackerDrop *drops, size_t maxDrops, size_t &dropCount) {
+  dropCount = 0;
+  if (WiFi.status() != WL_CONNECTED || apiKey == nullptr || apiKey[0] == '\0' ||
+      drops == nullptr || maxDrops == 0) {
+    return false;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(kHttpTimeoutMs);
+  http.setTimeout(kHttpTimeoutMs);
+  const String url = String(kDropTrackerUrl) + urlEncode(playerName) +
+                     "?include=loot,drops";
+  if (!http.begin(client, url)) {
+    Serial.println("DropTracker: HTTP begin failed");
+    return false;
+  }
+  http.addHeader("Authorization", String("Bearer ") + apiKey);
+  http.addHeader("User-Agent", "OSRS-Adventurer-Chronicle/0.1");
+  const int status = http.GET();
+  if (status != HTTP_CODE_OK) {
+    Serial.printf("DropTracker: HTTP status %d (%s)\n",
+                  status, http.errorToString(status).c_str());
+    http.end();
+    return false;
+  }
+  const String payload = http.getString();
+  http.end();
+
+  DynamicJsonDocument document(32768);
+  const DeserializationError error = deserializeJson(document, payload);
+  if (error) {
+    Serial.printf("DropTracker: JSON parse failed: %s\n", error.c_str());
+    return false;
+  }
+  JsonArray source = document["player"]["drops"]["drops"].as<JsonArray>();
+  for (JsonObject item : source) {
+    if (dropCount >= maxDrops) break;
+    strncpy(drops[dropCount].itemName, item["item_name"] | "Unknown item",
+            sizeof(drops[dropCount].itemName) - 1);
+    drops[dropCount].itemName[sizeof(drops[dropCount].itemName) - 1] = '\0';
+    strncpy(drops[dropCount].bossName, item["npc_name"] | "Unknown boss",
+            sizeof(drops[dropCount].bossName) - 1);
+    drops[dropCount].bossName[sizeof(drops[dropCount].bossName) - 1] = '\0';
+    drops[dropCount].bossId = item["npc_id"] | 0L;
+    drops[dropCount].quantity = item["quantity"] | 0L;
+    drops[dropCount].totalValue = item["total_value"] | 0L;
+    drops[dropCount].receivedAt = item["received_at"] | 0L;
+    strncpy(drops[dropCount].dropRate, "Wiki unavailable",
+            sizeof(drops[dropCount].dropRate) - 1);
+    drops[dropCount].dropRate[sizeof(drops[dropCount].dropRate) - 1] = '\0';
+    drops[dropCount].isRare = false;
+    dropCount++;
+  }
+  return dropCount > 0;
+}
+
+bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
+                         size_t dropCount) {
+  if (WiFi.status() != WL_CONNECTED || bossName == nullptr || drops == nullptr ||
+      dropCount == 0) return false;
+
+  DynamicJsonDocument document(32768);
+  const String url = String(kWikiApiUrl) + urlEncode(bossName);
+  if (!getJson(url, document)) return false;
+  String wikiText = document["parse"]["wikitext"]["*"] | "";
+  if (wikiText.length() == 0) return false;
+
+  bool foundAny = false;
+  for (size_t i = 0; i < dropCount; i++) {
+    const String nameNeedle = String("name=") + drops[i].itemName;
+    int itemPosition = wikiText.indexOf(nameNeedle);
+    while (itemPosition >= 0) {
+      const int lineStart = wikiText.lastIndexOf("{{DropsLine|", itemPosition);
+      if (lineStart >= 0 && itemPosition - lineStart < 160) break;
+      itemPosition = wikiText.indexOf(nameNeedle, itemPosition + nameNeedle.length());
+    }
+    if (itemPosition < 0) continue;
+
+    const int lineEnd = wikiText.indexOf("}}", itemPosition);
+    if (lineEnd < 0) continue;
+    const String line = wikiText.substring(itemPosition, lineEnd);
+    const int rarityStart = line.indexOf("|rarity=");
+    if (rarityStart < 0) continue;
+    int rarityEnd = line.indexOf('|', rarityStart + 8);
+    if (rarityEnd < 0) rarityEnd = line.length();
+    String rarity = line.substring(rarityStart + 8, rarityEnd);
+    rarity.trim();
+    if (rarity.indexOf("#expr") >= 0) rarity = "Wiki formula";
+    strncpy(drops[i].dropRate, rarity.c_str(), sizeof(drops[i].dropRate) - 1);
+    drops[i].dropRate[sizeof(drops[i].dropRate) - 1] = '\0';
+
+    const int sectionStart = wikiText.lastIndexOf("===", itemPosition);
+    if (sectionStart >= 0) {
+      const int sectionEnd = wikiText.indexOf("===", sectionStart + 3);
+      String section = wikiText.substring(sectionStart + 3,
+                                          sectionEnd > 0 ? sectionEnd : itemPosition);
+      section.toLowerCase();
+      drops[i].isRare = section.indexOf("pre-roll") >= 0 ||
+                        section.indexOf("tertiary") >= 0 ||
+                        section.indexOf("unique") >= 0;
+    }
+    foundAny = true;
+  }
+  return foundAny;
+}
+
+bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
+                        OsrsBossStats &stats) {
+  memset(&stats, 0, sizeof(stats));
+  stats.rank = -1;
+  if (WiFi.status() != WL_CONNECTED || bossMetric == nullptr || bossMetric[0] == '\0') {
+    return false;
+  }
+
+  DynamicJsonDocument playerDocument(49152);
+  const String playerUrl = String(kWiseOldManUrl) + urlEncode(playerName);
+  if (!getJson(playerUrl, playerDocument)) return false;
+
+  JsonObject boss = playerDocument["latestSnapshot"]["data"]["bosses"][bossMetric];
+  if (boss.isNull()) return false;
+  strncpy(stats.bossName, bossMetric, sizeof(stats.bossName) - 1);
+  stats.bossName[sizeof(stats.bossName) - 1] = '\0';
+  stats.kills = boss["kills"] | 0L;
+  stats.weeklyKills = 0;
+  stats.rank = boss["rank"] | -1L;
+  stats.ehb = boss["ehb"] | 0.0f;
+  stats.rankChange = 0;
+  stats.ok = true;
+
+  const String timelineUrl = String(kWiseOldManUrl) + urlEncode(playerName) +
+                             "/snapshots/timeline?metric=" + bossMetric +
+                             "&period=week";
+  DynamicJsonDocument timelineDocument(8192);
+  if (getJson(timelineUrl, timelineDocument)) {
+    JsonArray timeline = timelineDocument.as<JsonArray>();
+    if (timeline.size() >= 2) {
+      const long newestKills = timeline[0]["value"] | -1L;
+      const long oldestKills = timeline[timeline.size() - 1]["value"] | -1L;
+      if (newestKills >= 0 && oldestKills >= 0) {
+        stats.weeklyKills = newestKills - oldestKills;
+      }
+      const long newestRank = timeline[0]["rank"] | -1L;
+      const long oldestRank = timeline[timeline.size() - 1]["rank"] | -1L;
+      if (newestRank >= 0 && oldestRank >= 0) {
+        // Positive means the player moved up the rankings.
+        stats.rankChange = oldestRank - newestRank;
+      }
+    }
+  }
+  return true;
 }

@@ -8,6 +8,12 @@ struct OsrsPlayerStats {
   int overallLevel;
   long overallXp;
   long overallRank;
+  long weeklyXp;
+  float weeklyEhp;
+  long totalBossKills;
+  long weeklyBossKills;
+  long weeklyLootValue;
+  char latestAchievement[64];
   int combatLevel;
   float ehp;
   float ehb;
@@ -24,9 +30,49 @@ struct OsrsPlayerStats {
   unsigned long fetchedAt;
   bool hiscoresOk;
   bool wiseOldManOk;
+  bool weeklyStatsOk;
+  bool dropTrackerOk;
+};
+
+struct OsrsXpPoint {
+  long xp;
+  char date[24];
+};
+
+struct DropTrackerDrop {
+  char itemName[32];
+  char bossName[32];
+  char dropRate[32];
+  long bossId;
+  long quantity;
+  long totalValue;
+  long receivedAt;
+  bool isRare;
+};
+
+struct OsrsBossStats {
+  char bossName[32];
+  long kills;
+  long weeklyKills;
+  long rank;
+  float ehb;
+  long rankChange;
+  bool ok;
 };
 
 void osrsApiReset(OsrsPlayerStats &stats);
 bool osrsFetchDashboard(const char *playerName, OsrsPlayerStats &stats);
+bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
+                                 long &weeklyLootValue, char *achievement,
+                                 size_t achievementSize);
+bool osrsUpdateWiseOldMan(const char *playerName);
+bool osrsFetchXpTimeline(const char *playerName, const char *period,
+                         OsrsXpPoint *points, size_t maxPoints, size_t &pointCount);
+bool osrsFetchLatestDrops(const char *playerName, const char *apiKey,
+                          DropTrackerDrop *drops, size_t maxDrops, size_t &dropCount);
+bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
+                         size_t dropCount);
+bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
+                        OsrsBossStats &stats);
 
 #endif
