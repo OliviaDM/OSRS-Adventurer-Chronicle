@@ -427,12 +427,10 @@ bool osrsFetchAchievements(const char *playerName,
       maxProgress == 0 || maxCompleted == 0) return false;
 
   const String encodedPlayer = urlEncode(playerName);
-  DynamicJsonDocument progressDocument(32768);
+  DynamicJsonDocument progressDocument(65536);
   DynamicJsonDocument completedDocument(49152);
   DynamicJsonDocument progressFilter(1024);
   progressFilter[0]["name"] = true;
-  progressFilter[0]["threshold"] = true;
-  progressFilter[0]["currentValue"] = true;
   progressFilter[0]["relativeProgress"] = true;
   progressFilter[0]["legacy"] = true;
   const bool progressOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
@@ -493,6 +491,11 @@ bool osrsFetchAchievements(const char *playerName,
       completed[insertAt].completedAt[sizeof(completed[insertAt].completedAt) - 1] = '\0';
     }
   }
+  Serial.printf("Achievements: progress=%s completed=%s closest=%u done=%u total=%u\n",
+                progressOk ? "OK" : "FAIL", completedOk ? "OK" : "FAIL",
+                static_cast<unsigned int>(progressCount),
+                static_cast<unsigned int>(completedAchievementCount),
+                static_cast<unsigned int>(totalAchievementCount));
   return progressOk || completedOk;
 }
 
