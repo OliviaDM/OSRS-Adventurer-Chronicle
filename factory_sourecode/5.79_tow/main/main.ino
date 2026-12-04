@@ -116,7 +116,9 @@ int8_t scenario_ctl4;
 int sleep_num; //进去睡眠计数
 bool test_flag = false;
 bool dashboard_mode = false;
-enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT };
+// Keep DASHBOARD_DEBUG last. New screens should be inserted immediately before it.
+enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT, DASHBOARD_DEBUG,
+                       DASHBOARD_SCREEN_COUNT };
 enum XpGraphRange { XP_DAILY_WEEK, XP_WEEKLY_TWO_MONTHS, XP_MONTHLY_YEAR };
 DashboardScreen dashboard_screen = DASHBOARD_HOME;
 XpGraphRange xp_graph_range = XP_DAILY_WEEK;
@@ -141,6 +143,7 @@ size_t boss_page_count = 0;
 size_t boss_page_index = 0;
 const unsigned long kWiseOldManUpdateIntervalMs = 12UL * 60UL * 60UL * 1000UL;
 unsigned long wiseOldManLastUpdate = 0;
+bool wiki_api_ok = false;
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk);
 void show_xp_graph();
@@ -149,6 +152,8 @@ void load_xp_graph();
 void show_loot_screen();
 void load_loot_screen();
 void update_dry_run(size_t pageIndex);
+void show_debug_screen();
+void load_debug_screen();
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -918,8 +923,7 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   EPD_ShowString(20, 132, "Latest personal achievement", 16, BLACK);
   EPD_ShowString(20, 162, stats.latestAchievement[0] != '\0' ?
                 stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
-  EPD_ShowString(20, 224, requestOk ? "WOM / Hiscores: ONLINE" : "WOM / Hiscores: OFFLINE", 16, BLACK);
-  EPD_ShowString(540, 224, stats.dropTrackerOk ? "DropTracker: ONLINE" : "DropTracker: OFFLINE", 16, BLACK);
+  EPD_ShowString(20, 224, "UP/DOWN: screens", 16, BLACK);
 
   EPD_Display(ImageBW);
   EPD_PartUpdate();
@@ -1066,7 +1070,7 @@ void load_loot_screen()
     while (metricLength > 0 && metric[metricLength - 1] == '_')
       metric[--metricLength] = '\0';
     page.statsOk = osrsFetchBossStats(CONFIG_OSRS_PLAYER, metric, page.stats);
-    osrsEnrichDropRates(page.bossName, latest_drops, latest_drop_count);
+    wiki_api_ok = osrsEnrichDropRates(page.bossName, latest_drops, latest_drop_count) || wiki_api_ok;
     if (page.statsOk)
     {
       long observedLootKills = 0;
@@ -1196,6 +1200,37 @@ void show_loot_screen()
   EPD_DeepSleep();
 }
 
+void load_debug_screen()
+{
+  wiki_api_ok = osrsCheckWiki();
+}
+
+void show_debug_screen()
+{
+  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+  EPD_Display_Clear();
+  EPD_Update();
+  EPD_Clear_R26A6H();
+  EPD_ShowString(20, 12, "API DEBUG", 24, BLACK);
+  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  EPD_ShowString(20, 64, "Jagex Hiscores", 16, BLACK);
+  EPD_ShowString(300, 64, dashboard_stats.hiscoresOk ? "ONLINE" : "FAIL", 16, BLACK);
+  EPD_ShowString(20, 96, "Wise Old Man", 16, BLACK);
+  EPD_ShowString(300, 96, dashboard_stats.wiseOldManOk ? "ONLINE" : "FAIL", 16, BLACK);
+  EPD_ShowString(20, 128, "DropTracker", 16, BLACK);
+  EPD_ShowString(300, 128,
+                 (dashboard_stats.dropTrackerOk || droptracker_ok) ? "ONLINE" : "FAIL",
+                 16, BLACK);
+  EPD_ShowString(20, 160, "OSRS Wiki", 16, BLACK);
+  EPD_ShowString(300, 160, wiki_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
+  EPD_ShowString(20, 224, "CLICK: refresh  UP/DOWN: screens  TOP: home", 16, BLACK);
+  EPD_Display(ImageBW);
+  EPD_PartUpdate();
+  EPD_DeepSleep();
+}
+
 void handle_dashboard_key(uint8_t key)
 {
   switch (key)
@@ -1214,9 +1249,11 @@ void handle_dashboard_key(uint8_t key)
     case 3:
     case 4:
       if (key == 3)
-        dashboard_screen = static_cast<DashboardScreen>((dashboard_screen + 2) % 3);
+        dashboard_screen = static_cast<DashboardScreen>(
+            (dashboard_screen + DASHBOARD_SCREEN_COUNT - 1) % DASHBOARD_SCREEN_COUNT);
       else
-        dashboard_screen = static_cast<DashboardScreen>((dashboard_screen + 1) % 3);
+        dashboard_screen = static_cast<DashboardScreen>(
+            (dashboard_screen + 1) % DASHBOARD_SCREEN_COUNT);
       if (dashboard_screen == DASHBOARD_XP)
       {
         load_xp_graph();
@@ -1226,6 +1263,11 @@ void handle_dashboard_key(uint8_t key)
       {
         load_loot_screen();
         show_loot_screen();
+      }
+      else if (dashboard_screen == DASHBOARD_DEBUG)
+      {
+        load_debug_screen();
+        show_debug_screen();
       }
       else show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
       break;
@@ -1241,6 +1283,11 @@ void handle_dashboard_key(uint8_t key)
         if (boss_page_count > 0)
           boss_page_index = (boss_page_index + 1) % boss_page_count;
         show_loot_screen();
+      }
+      else if (dashboard_screen == DASHBOARD_DEBUG)
+      {
+        load_debug_screen();
+        show_debug_screen();
       }
       break;
     default:

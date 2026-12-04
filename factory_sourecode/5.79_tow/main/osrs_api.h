@@ -72,6 +72,7 @@ bool osrsFetchLatestDrops(const char *playerName, const char *apiKey,
                           DropTrackerDrop *drops, size_t maxDrops, size_t &dropCount);
 bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
                          size_t dropCount);
+bool osrsCheckWiki();
 bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
                         OsrsBossStats &stats);
 

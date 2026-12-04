@@ -11,6 +11,7 @@ const char *kHiscoresUrl = "https://secure.runescape.com/m=hiscore_oldschool/ind
 const char *kWiseOldManUrl = "https://api.wiseoldman.net/v2/players/";
 const char *kDropTrackerUrl = "https://api.droptracker.io/v2/players/";
 const char *kWikiApiUrl = "https://oldschool.runescape.wiki/api.php?action=parse&prop=wikitext&format=json&page=";
+const char *kWikiStatusUrl = "https://oldschool.runescape.wiki/api.php?action=query&meta=siteinfo&format=json";
 const uint32_t kHttpTimeoutMs = 15000;
 
 String urlEncode(const char *value) {
@@ -401,6 +402,12 @@ bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
     foundAny = true;
   }
   return foundAny;
+}
+
+bool osrsCheckWiki() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  DynamicJsonDocument document(4096);
+  return getJson(kWikiStatusUrl, document);
 }
 
 bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
