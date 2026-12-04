@@ -117,7 +117,8 @@ int sleep_num; //进去睡眠计数
 bool test_flag = false;
 bool dashboard_mode = false;
 // Keep DASHBOARD_DEBUG last. New screens should be inserted immediately before it.
-enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT, DASHBOARD_DEBUG,
+enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT, DASHBOARD_ACHIEVEMENT,
+                       DASHBOARD_DEBUG,
                        DASHBOARD_SCREEN_COUNT };
 enum XpGraphRange { XP_DAILY_WEEK, XP_WEEKLY_TWO_MONTHS, XP_MONTHLY_YEAR };
 DashboardScreen dashboard_screen = DASHBOARD_HOME;
@@ -141,6 +142,12 @@ struct BossPage {
 BossPage boss_pages[3];
 size_t boss_page_count = 0;
 size_t boss_page_index = 0;
+OsrsAchievementProgress achievement_progress[5];
+size_t achievement_progress_count = 0;
+OsrsCompletedAchievement completed_achievements[3];
+size_t completed_achievement_count = 0;
+size_t total_achievement_count = 0;
+size_t completed_achievement_total = 0;
 const unsigned long kWiseOldManUpdateIntervalMs = 12UL * 60UL * 60UL * 1000UL;
 unsigned long wiseOldManLastUpdate = 0;
 bool wiki_api_ok = false;
@@ -154,6 +161,8 @@ void load_loot_screen();
 void update_dry_run(size_t pageIndex);
 void show_debug_screen();
 void load_debug_screen();
+void show_achievement_screen();
+void load_achievement_screen();
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -1205,6 +1214,92 @@ void load_debug_screen()
   wiki_api_ok = osrsCheckWiki();
 }
 
+void load_achievement_screen()
+{
+  achievement_progress_count = 0;
+  completed_achievement_count = 0;
+  osrsFetchAchievements(CONFIG_OSRS_PLAYER,
+                        achievement_progress, 5, achievement_progress_count,
+                        completed_achievements, 3, completed_achievement_count,
+                        total_achievement_count, completed_achievement_total);
+}
+
+void show_achievement_screen()
+{
+  char line[80];
+  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+  EPD_Display_Clear();
+  EPD_Update();
+  EPD_Clear_R26A6H();
+  EPD_ShowString(20, 12, "Achievement", 24, BLACK);
+  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  EPD_ShowString(20, 50, "Overall progress", 16, BLACK);
+  const uint16_t overallBarWidth = 340;
+  EPD_DrawRectangle(220, 48, 220 + overallBarWidth, 62, BLACK, 0);
+  if (total_achievement_count > 0)
+  {
+    const uint16_t overallFill = (overallBarWidth - 2) * completed_achievement_total /
+                                 total_achievement_count;
+    if (overallFill > 0)
+      EPD_DrawRectangle(221, 49, 221 + overallFill, 61, BLACK, 1);
+    snprintf(line, sizeof(line), "%u%% (%u/%u)",
+             static_cast<unsigned int>(100 * completed_achievement_total /
+                                       total_achievement_count),
+             static_cast<unsigned int>(completed_achievement_total),
+             static_cast<unsigned int>(total_achievement_count));
+  }
+  else
+  {
+    snprintf(line, sizeof(line), "unknown");
+  }
+  EPD_ShowString(580, 50, line, 16, BLACK);
+  EPD_ShowString(20, 72, "Closest to completion", 16, BLACK);
+
+  if (achievement_progress_count == 0)
+  {
+    EPD_ShowString(20, 82, "No achievement progress available", 16, BLACK);
+  }
+  else
+  {
+    for (size_t i = 0; i < achievement_progress_count; i++)
+    {
+      const uint16_t y = 90 + static_cast<uint16_t>(i * 18);
+      char shortName[39] = {0};
+      strncpy(shortName, achievement_progress[i].name, sizeof(shortName) - 1);
+      EPD_ShowString(20, y, shortName, 16, BLACK);
+      EPD_DrawRectangle(360, y - 2, 590, y + 12, BLACK, 0);
+      const uint16_t fillWidth = (230 * achievement_progress[i].percent) / 100;
+      if (fillWidth > 0) EPD_DrawRectangle(361, y - 1, 361 + fillWidth, y + 11, BLACK, 1);
+      snprintf(line, sizeof(line), "%u%%", achievement_progress[i].percent);
+      EPD_ShowString(610, y, line, 16, BLACK);
+    }
+  }
+
+  EPD_DrawLine(20, 180, 772, 180, BLACK);
+  EPD_ShowString(20, 186, "Latest achievements", 16, BLACK);
+  if (completed_achievement_count == 0)
+  {
+    EPD_ShowString(20, 208, "No completed achievements available", 16, BLACK);
+  }
+  else
+  {
+    for (size_t i = 0; i < completed_achievement_count; i++)
+    {
+      const uint16_t y = 208 + static_cast<uint16_t>(i * 18);
+      snprintf(line, sizeof(line), "- %s", completed_achievements[i].name);
+      EPD_ShowString(20, y, line, 16, BLACK);
+      char date[11] = {0};
+      strncpy(date, completed_achievements[i].completedAt, sizeof(date) - 1);
+      EPD_ShowString(650, y, date, 16, BLACK);
+    }
+  }
+  EPD_Display(ImageBW);
+  EPD_PartUpdate();
+  EPD_DeepSleep();
+}
+
 void show_debug_screen()
 {
   Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
@@ -1264,6 +1359,11 @@ void handle_dashboard_key(uint8_t key)
         load_loot_screen();
         show_loot_screen();
       }
+      else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
+      {
+        load_achievement_screen();
+        show_achievement_screen();
+      }
       else if (dashboard_screen == DASHBOARD_DEBUG)
       {
         load_debug_screen();
@@ -1283,6 +1383,11 @@ void handle_dashboard_key(uint8_t key)
         if (boss_page_count > 0)
           boss_page_index = (boss_page_index + 1) % boss_page_count;
         show_loot_screen();
+      }
+      else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
+      {
+        load_achievement_screen();
+        show_achievement_screen();
       }
       else if (dashboard_screen == DASHBOARD_DEBUG)
       {

@@ -410,6 +410,83 @@ bool osrsCheckWiki() {
   return getJson(kWikiStatusUrl, document);
 }
 
+bool osrsFetchAchievements(const char *playerName,
+                           OsrsAchievementProgress *progress, size_t maxProgress,
+                           size_t &progressCount,
+                           OsrsCompletedAchievement *completed, size_t maxCompleted,
+                           size_t &completedCount,
+                           size_t &totalAchievementCount,
+                           size_t &completedAchievementCount) {
+  progressCount = 0;
+  completedCount = 0;
+  totalAchievementCount = 0;
+  completedAchievementCount = 0;
+  if (WiFi.status() != WL_CONNECTED || progress == nullptr || completed == nullptr ||
+      maxProgress == 0 || maxCompleted == 0) return false;
+
+  const String encodedPlayer = urlEncode(playerName);
+  DynamicJsonDocument progressDocument(49152);
+  DynamicJsonDocument completedDocument(49152);
+  const bool progressOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
+                                  "/achievements/progress", progressDocument);
+  const bool completedOk = getJson(String(kWiseOldManUrl) + encodedPlayer +
+                                   "/achievements", completedDocument);
+
+  if (progressOk) {
+    JsonArray source = progressDocument.as<JsonArray>();
+    for (JsonObject item : source) {
+      if (!(item["legacy"] | false)) totalAchievementCount++;
+      const float relative = item["relativeProgress"] | 0.0f;
+      if (relative <= 0.0f || relative >= 1.0f) continue;
+      size_t insertAt = progressCount;
+      for (size_t i = 0; i < progressCount; i++) {
+        if (relative > progress[i].relativeProgress) {
+          insertAt = i;
+          break;
+        }
+      }
+      if (insertAt >= maxProgress && progressCount >= maxProgress) continue;
+      if (progressCount < maxProgress) progressCount++;
+      else progressCount = maxProgress;
+      for (size_t i = progressCount - 1; i > insertAt; i--) progress[i] = progress[i - 1];
+      strncpy(progress[insertAt].name, item["name"] | "Achievement",
+              sizeof(progress[insertAt].name) - 1);
+      progress[insertAt].name[sizeof(progress[insertAt].name) - 1] = '\0';
+      progress[insertAt].currentValue = item["currentValue"] | 0L;
+      progress[insertAt].threshold = item["threshold"] | 0L;
+      progress[insertAt].relativeProgress = relative;
+      progress[insertAt].percent = static_cast<uint8_t>(relative * 100.0f + 0.5f);
+    }
+  }
+
+  if (completedOk) {
+    JsonArray source = completedDocument.as<JsonArray>();
+    for (JsonObject item : source) {
+      const char *createdAt = item["createdAt"] | "";
+      if (createdAt[0] == '\0' || (item["legacy"] | false)) continue;
+      completedAchievementCount++;
+      size_t insertAt = completedCount;
+      for (size_t i = 0; i < completedCount; i++) {
+        if (strcmp(createdAt, completed[i].completedAt) > 0) {
+          insertAt = i;
+          break;
+        }
+      }
+      if (insertAt >= maxCompleted && completedCount >= maxCompleted) continue;
+      if (completedCount < maxCompleted) completedCount++;
+      else completedCount = maxCompleted;
+      for (size_t i = completedCount - 1; i > insertAt; i--) completed[i] = completed[i - 1];
+      strncpy(completed[insertAt].name, item["name"] | "Achievement",
+              sizeof(completed[insertAt].name) - 1);
+      completed[insertAt].name[sizeof(completed[insertAt].name) - 1] = '\0';
+      strncpy(completed[insertAt].completedAt, createdAt,
+              sizeof(completed[insertAt].completedAt) - 1);
+      completed[insertAt].completedAt[sizeof(completed[insertAt].completedAt) - 1] = '\0';
+    }
+  }
+  return progressOk || completedOk;
+}
+
 bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
                         OsrsBossStats &stats) {
   memset(&stats, 0, sizeof(stats));

@@ -39,6 +39,19 @@ struct OsrsXpPoint {
   char date[24];
 };
 
+struct OsrsAchievementProgress {
+  char name[48];
+  long currentValue;
+  long threshold;
+  uint8_t percent;
+  float relativeProgress;
+};
+
+struct OsrsCompletedAchievement {
+  char name[48];
+  char completedAt[24];
+};
+
 struct DropTrackerDrop {
   char itemName[32];
   char bossName[32];
@@ -73,6 +86,13 @@ bool osrsFetchLatestDrops(const char *playerName, const char *apiKey,
 bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
                          size_t dropCount);
 bool osrsCheckWiki();
+bool osrsFetchAchievements(const char *playerName,
+                           OsrsAchievementProgress *progress, size_t maxProgress,
+                           size_t &progressCount,
+                           OsrsCompletedAchievement *completed, size_t maxCompleted,
+                           size_t &completedCount,
+                           size_t &totalAchievementCount,
+                           size_t &completedAchievementCount);
 bool osrsFetchBossStats(const char *playerName, const char *bossMetric,
                         OsrsBossStats &stats);
 
