@@ -777,7 +777,7 @@ void setup()
 void draw_navigation_icons()
 {
   const uint16_t x = 780;
-  EPD_DrawLine(770, 54, 770, 232, BLACK);
+  EPD_DrawLine(770, 0, 770, EPD_H - 1, BLACK);
 
   // Top physical button: small version of the supplied filled house SVG.
   draw_filled_house(x, 64, 16);
@@ -1337,6 +1337,19 @@ void show_xp_graph()
     EPD_ShowString(left, 204, startDate, 16, BLACK);
     const uint16_t endDateX = right - (strlen(endDate) * 8);
     EPD_ShowString(endDateX, 204, endDate, 16, BLACK);
+
+    const long xpGained = maxXp - minXp;
+    const char *summaryLabel = "Total XP gained this week: ";
+    if (xp_graph_range == XP_WEEKLY_TWO_MONTHS)
+      summaryLabel = "Total XP gained over two months: ";
+    else if (xp_graph_range == XP_MONTHLY_YEAR)
+      summaryLabel = "Total XP gained this year: ";
+    snprintf(line, sizeof(line), "%s%ld", summaryLabel, xpGained);
+    const uint16_t summaryWidth = strlen(line) * 8;
+    const uint16_t summaryX = summaryWidth < 740 ? (740 - summaryWidth) / 2 : 20;
+    EPD_ShowStringBold(summaryX, 228, summaryLabel, 16, BLACK);
+    EPD_ShowString(summaryX + (strlen(summaryLabel) * 8), 228,
+                   line + strlen(summaryLabel), 16, BLACK);
   }
   draw_navigation_icons();
   EPD_Display(ImageBW);
@@ -1500,7 +1513,7 @@ void show_loot_screen()
       snprintf(line, sizeof(line), "%ld", page.stats.rank);
       EPD_ShowLabelValue(300, 74, "Rank: ", line, 16, BLACK);
       snprintf(line, sizeof(line), "%+ld", page.stats.rankChange);
-      EPD_ShowLabelValue(420, 74, "Change: ", line, 16, BLACK);
+      EPD_ShowLabelValue(430, 74, "Change: ", line, 16, BLACK);
       snprintf(line, sizeof(line), "%ld KC", page.dryRunKc);
       EPD_ShowLabelValue(560, 74, "Dry: ", line, 16, BLACK);
     }
@@ -1525,8 +1538,9 @@ void show_loot_screen()
       batchValue += latest_drops[i].totalValue;
       y += 24;
     }
-    snprintf(line, sizeof(line), "Kill loot total: %ld gp", batchValue);
-    EPD_ShowString(500, 224, line, 16, BLACK);
+    snprintf(line, sizeof(line), "%ld gp", batchValue);
+    EPD_ShowStringBold(500, 224, "Kill loot total:", 16, BLACK);
+    EPD_ShowString(650, 224, line, 16, BLACK);
   }
   draw_navigation_icons();
   EPD_Display(ImageBW);

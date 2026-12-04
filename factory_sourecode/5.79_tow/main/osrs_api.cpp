@@ -468,31 +468,31 @@ bool osrsFetchXpTimeline(const char *playerName, const char *period,
   pointCount = 0;
   if (WiFi.status() != WL_CONNECTED || points == nullptr || maxPoints == 0) return false;
   const String encodedPlayer = urlEncode(playerName);
+  const bool filterTwoMonths = strcmp(period, "two-months") == 0;
   String url = String(kWiseOldManUrl) + encodedPlayer +
-               "/snapshots/timeline?metric=overall&period=" + period;
-  if (strcmp(period, "two-months") == 0) {
-    const time_t now = time(nullptr);
-    if (now > 1700000000) {
-      struct tm startTime;
-      struct tm endTime;
-      gmtime_r(&now, &endTime);
-      const time_t start = now - (60 * 24 * 60 * 60);
-      gmtime_r(&start, &startTime);
-      char startDate[11];
-      char endDate[11];
-      strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTime);
-      strftime(endDate, sizeof(endDate), "%Y-%m-%d", &endTime);
-      url = String(kWiseOldManUrl) + encodedPlayer +
-            "/snapshots/timeline?metric=overall&startDate=" + startDate +
-            "&endDate=" + endDate;
-    } else {
-      url = String(kWiseOldManUrl) + encodedPlayer +
-            "/snapshots/timeline?metric=overall&period=month";
-    }
-  }
+               "/snapshots/timeline?metric=overall&period=" +
+               (filterTwoMonths ? "year" : period);
   DynamicJsonDocument document(32768);
   if (!getJson(url, document)) return false;
-  return parseTimeline(document, points, maxPoints, pointCount);
+  if (!parseTimeline(document, points, maxPoints, pointCount)) return false;
+
+  if (filterTwoMonths) {
+    const time_t now = time(nullptr);
+    if (now <= 1700000000) return pointCount > 0;
+    struct tm startTime;
+    const time_t start = now - (60 * 24 * 60 * 60);
+    gmtime_r(&start, &startTime);
+    char startDate[11];
+    strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTime);
+
+    size_t filteredCount = 0;
+    for (size_t i = 0; i < pointCount; i++) {
+      if (strcmp(points[i].date, startDate) >= 0)
+        points[filteredCount++] = points[i];
+    }
+    pointCount = filteredCount;
+  }
+  return pointCount > 0;
 }
 
 bool osrsFetchLatestDrops(const char *playerName, const char *apiKey,
