@@ -67,4 +67,15 @@ The first firmware client is in `factory_sourecode/5.79_tow/main/osrs_api.cpp` a
 2. Send `A`; the firmware uses the Wi-Fi constants configured in `main.ino`.
 3. Send `O` to fetch the test account and print the parsed Hiscores/Wise Old Man values to serial.
 
-The test account is currently `Wynk2IM`, configured as `OSRS_TEST_PLAYER` in `main.ino`.
+The test account is currently configured as `CONFIG_OSRS_PLAYER` in `config.h`.
+
+## Device configuration
+
+The firmware includes `config.h`, which is intentionally ignored by Git. To configure a fresh clone:
+
+1. Copy `factory_sourecode/5.79_tow/main/config.example.h` to `factory_sourecode/5.79_tow/main/config.h`.
+2. Set `CONFIG_WIFI_SSID`, `CONFIG_WIFI_PASSWORD`, and `CONFIG_OSRS_PLAYER`.
+3. Leave `CONFIG_DROPTRACKER_API_KEY` empty until a DropTracker key is issued.
+4. Compile and upload `main.ino` normally.
+
+The template is safe to commit; `config.h` is the local device-specific file and is excluded from Git.

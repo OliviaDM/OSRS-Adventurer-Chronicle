@@ -11,7 +11,7 @@
 #include "SD.h"
 #include <WiFi.h>
 #include "osrs_api.h"
-#include "osrs_secrets.h"
+#include "config.h"
 
 #define FILE_NAME "/book.txt"
 #define SD_MOSI 40
@@ -115,7 +115,6 @@ int8_t scenario_ctl4;
 int sleep_num; //进去睡眠计数
 bool test_flag = false;
 bool dashboard_mode = false;
-const char *OSRS_TEST_PLAYER = "Wynk2IM";
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk);
 bool connect_osrs_wifi();
@@ -687,12 +686,12 @@ void setup()
   bool requestOk = false;
   if (connect_osrs_wifi())
   {
-    requestOk = osrsFetchDashboard(OSRS_TEST_PLAYER, stats);
+    requestOk = osrsFetchDashboard(CONFIG_OSRS_PLAYER, stats);
   }
   else
   {
     osrsApiReset(stats);
-    strncpy(stats.playerName, OSRS_TEST_PLAYER, sizeof(stats.playerName) - 1);
+    strncpy(stats.playerName, CONFIG_OSRS_PLAYER, sizeof(stats.playerName) - 1);
   }
   show_osrs_dashboard(stats, requestOk);
   dashboard_mode = true;
@@ -781,8 +780,8 @@ void key_test()
 void wifi_test()
 {
   Serial.print("Connecting to Wi-Fi: ");
-  Serial.println(WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.println(CONFIG_WIFI_SSID);
+  WiFi.begin(CONFIG_WIFI_SSID, CONFIG_WIFI_PASSWORD);
 
   int timeout = 0;
   while (WiFi.status() != WL_CONNECTED)
@@ -813,7 +812,7 @@ void osrs_api_test()
   }
 
   OsrsPlayerStats stats;
-  const bool requestOk = osrsFetchDashboard(OSRS_TEST_PLAYER, stats);
+  const bool requestOk = osrsFetchDashboard(CONFIG_OSRS_PLAYER, stats);
   Serial.printf("OSRS API test: %s\n", requestOk ? "PASS" : "FAIL");
   Serial.printf("Player: %s\n", stats.playerName);
   Serial.printf("Hiscores: %s | Wise Old Man: %s\n",
@@ -834,8 +833,8 @@ bool connect_osrs_wifi()
   }
 
   Serial.print("Connecting to Wi-Fi: ");
-  Serial.println(WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.println(CONFIG_WIFI_SSID);
+  WiFi.begin(CONFIG_WIFI_SSID, CONFIG_WIFI_PASSWORD);
 
   for (int attempt = 0; attempt < 40; ++attempt)
   {
