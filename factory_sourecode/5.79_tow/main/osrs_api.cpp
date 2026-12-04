@@ -98,21 +98,62 @@ bool parseExpression(const char *&cursor, double &value) {
   return true;
 }
 
-bool evaluateWikiExpression(const String &raw, double &value) {
+bool evaluateWikiExpression(const String &raw, const String &wikiText,
+                            double &value, uint8_t depth = 0) {
+  if (depth > 4) return false;
   const int expressionStart = raw.indexOf("#expr:");
   if (expressionStart < 0) return false;
   String expression = raw.substring(expressionStart + 6);
-  const int templateEnd = expression.indexOf("}}");
+  const int templateEnd = expression.lastIndexOf("}}");
   if (templateEnd >= 0) expression = expression.substring(0, templateEnd);
   const int optionEnd = expression.indexOf('|');
   if (optionEnd >= 0) expression = expression.substring(0, optionEnd);
+
+  // Wiki formulas may reference variables defined earlier on the page, for
+  // example {{#var:herbbase}} in the Alchemical Hydra herb table.
+  while (true) {
+    const int variableStart = expression.indexOf("{{#var:");
+    if (variableStart < 0) break;
+    const int nameEnd = expression.indexOf("}}", variableStart);
+    if (nameEnd < 0) return false;
+    const String variableName = expression.substring(variableStart + 7, nameEnd);
+    const String definitionNeedle = String("{{#vardefine:") + variableName + "|";
+    const int definitionStart = wikiText.indexOf(definitionNeedle);
+    if (definitionStart < 0) return false;
+    const int valueStart = definitionStart + definitionNeedle.length();
+    const int valueEnd = wikiText.indexOf("}}", valueStart);
+    if (valueEnd < 0) return false;
+    const String definition = wikiText.substring(valueStart, valueEnd);
+    double variableValue = 0.0;
+    if (definition.indexOf("#expr:") >= 0) {
+      if (!evaluateWikiExpression(definition, wikiText, variableValue, depth + 1))
+        return false;
+    } else {
+      variableValue = strtod(definition.c_str(), nullptr);
+    }
+    expression = expression.substring(0, variableStart) +
+                 String(variableValue, 12) + expression.substring(nameEnd + 2);
+  }
+
+  // MediaWiki's #expr supports rounding after the arithmetic expression.
+  int roundDigits = -1;
+  const int roundStart = expression.lastIndexOf(" round ");
+  if (roundStart >= 0) {
+    roundDigits = expression.substring(roundStart + 7).toInt();
+    expression = expression.substring(0, roundStart);
+  }
   expression.trim();
   if (expression.length() == 0) return false;
 
   const char *cursor = expression.c_str();
   if (!parseExpression(cursor, value)) return false;
   cursor = skipExpressionSpaces(cursor);
-  return *cursor == '\0' && isfinite(value) && value > 0.0;
+  if (*cursor != '\0' || !isfinite(value) || value <= 0.0) return false;
+  if (roundDigits >= 0 && roundDigits <= 6) {
+    const double multiplier = pow(10.0, roundDigits);
+    value = round(value * multiplier) / multiplier;
+  }
+  return true;
 }
 
 bool getJson(const String &url, JsonDocument &document, JsonDocument *filter = nullptr) {
@@ -325,7 +366,8 @@ bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
   HTTPClient http;
   http.setConnectTimeout(kHttpTimeoutMs);
   http.setTimeout(kHttpTimeoutMs);
-  const String url = String(kDropTrackerUrl) + urlEncode(playerName) + "?include=all";
+  const String url = String(kDropTrackerUrl) + urlEncode(playerName) +
+                     "?include=loot,drops";
   if (!http.begin(client, url)) return false;
   http.addHeader("Authorization", String("Bearer ") + apiKey);
   http.addHeader("User-Agent", "OSRS-Adventurer-Chronicle/0.1");
@@ -519,8 +561,15 @@ bool osrsEnrichDropRates(const char *bossName, DropTrackerDrop *drops,
     rarity.trim();
     if (rarity.indexOf("#expr") >= 0) {
       double chance = 0.0;
-      if (evaluateWikiExpression(rarity, chance)) {
-        rarity = String("1/") + String(1.0 / chance, 1);
+      const int expressionStart = rarity.indexOf("#expr:");
+      const String prefix = rarity.substring(0, expressionStart);
+      if (evaluateWikiExpression(rarity, wikiText, chance)) {
+        // Some Wiki rows are written as 1/{{#expr:denominator}}, while
+        // others put the complete probability inside #expr.
+        if (prefix.indexOf("1/") >= 0)
+          rarity = String("1/") + String(chance, 1);
+        else
+          rarity = String("1/") + String(1.0 / chance, 1);
       } else {
         rarity = "Wiki formula";
       }

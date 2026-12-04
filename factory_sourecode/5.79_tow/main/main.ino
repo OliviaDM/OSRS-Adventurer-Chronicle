@@ -177,6 +177,10 @@ void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size);
 void draw_filled_leaf(uint16_t centerX, uint16_t topY, uint8_t size);
 void draw_navigation_page_icon(uint8_t icon, uint16_t centerX, uint16_t topY);
 void draw_page_icon(uint8_t icon);
+void EPD_ShowStringBold(uint16_t x, uint16_t y, const char *text,
+                        uint16_t size, uint16_t color);
+void EPD_ShowLabelValue(uint16_t x, uint16_t y, const char *label,
+                        const char *value, uint16_t size, uint16_t color);
 void refresh_dashboard_data();
 void refresh_current_dashboard();
 bool connect_osrs_wifi();
@@ -961,6 +965,28 @@ void draw_page_icon(uint8_t icon)
   }
 }
 
+// The bundled EPD font has no bold face. Drawing each glyph one pixel to the
+// right as well produces a readable bold effect without adding another font
+// table to the ESP32's flash/RAM footprint.
+void EPD_ShowStringBold(uint16_t x, uint16_t y, const char *text,
+                        uint16_t size, uint16_t color)
+{
+  while (*text != '\0')
+  {
+    EPD_ShowChar(x, y, *text, size, color);
+    EPD_ShowChar(x + 1, y, *text, size, color);
+    text++;
+    x += size / 2;
+  }
+}
+
+void EPD_ShowLabelValue(uint16_t x, uint16_t y, const char *label,
+                        const char *value, uint16_t size, uint16_t color)
+{
+  EPD_ShowStringBold(x, y, label, size, color);
+  EPD_ShowString(x + (strlen(label) * size / 2), y, value, size, color);
+}
+
 void test_title()
 {
 //  EPD_GPIOInit();
@@ -1181,19 +1207,19 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   draw_page_icon(PAGE_ICON_HOME);
   EPD_ShowString(50, 12, line, 24, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
-  snprintf(line, sizeof(line), "Total level: %d", stats.overallLevel);
-  EPD_ShowString(20, 58, line, 16, BLACK);
-  snprintf(line, sizeof(line), "XP this week: %ld", stats.weeklyXp);
-  EPD_ShowString(270, 58, line, 16, BLACK);
-  snprintf(line, sizeof(line), "EHP this week: %.1f", stats.weeklyEhp);
-  EPD_ShowString(545, 58, line, 16, BLACK);
-  snprintf(line, sizeof(line), "Total boss kills: %ld", stats.totalBossKills);
-  EPD_ShowString(20, 90, line, 16, BLACK);
-  snprintf(line, sizeof(line), "Loot this week: %ld gp", stats.weeklyLootValue);
-  EPD_ShowString(330, 90, line, 16, BLACK);
+  snprintf(line, sizeof(line), "%d", stats.overallLevel);
+  EPD_ShowLabelValue(20, 58, "Total level: ", line, 16, BLACK);
+  snprintf(line, sizeof(line), "%ld", stats.weeklyXp);
+  EPD_ShowLabelValue(270, 58, "XP this week: ", line, 16, BLACK);
+  snprintf(line, sizeof(line), "%.1f", stats.weeklyEhp);
+  EPD_ShowLabelValue(545, 58, "EHP this week: ", line, 16, BLACK);
+  snprintf(line, sizeof(line), "%ld", stats.totalBossKills);
+  EPD_ShowLabelValue(20, 90, "Total boss kills: ", line, 16, BLACK);
+  snprintf(line, sizeof(line), "%ld gp", stats.weeklyLootValue);
+  EPD_ShowLabelValue(270, 90, "Loot this week: ", line, 16, BLACK);
 
   EPD_DrawLine(20, 120, 760, 120, BLACK);
-  EPD_ShowString(20, 132, "A new video for you!", 16, BLACK);
+  EPD_ShowStringBold(20, 132, "A new video for you!", 16, BLACK);
   if (youtube_api_ok)
   {
     char videoLine[80];
@@ -1209,7 +1235,7 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   {
     EPD_ShowString(20, 156, "No YouTube video available", 16, BLACK);
   }
-  EPD_ShowString(20, 210, "Latest personal achievement", 16, BLACK);
+  EPD_ShowStringBold(20, 210, "Latest personal achievement", 16, BLACK);
   EPD_ShowString(20, 234, stats.latestAchievement[0] != '\0' ?
                 stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
   draw_navigation_icons();
@@ -1266,7 +1292,7 @@ void show_xp_graph()
   EPD_Clear_R26A6H();
   draw_page_icon(PAGE_ICON_XP);
   EPD_ShowString(50, 12, "XP PROGRESSION", 24, BLACK);
-  EPD_ShowString(500, 16, rangeName, 16, BLACK);
+  EPD_ShowStringBold(500, 16, rangeName, 16, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
 
   const uint16_t left = 58, top = 62, right = 760, bottom = 232;
@@ -1449,23 +1475,25 @@ void show_loot_screen()
     EPD_DrawLine(20, 42, 760, 42, BLACK);
     if (page.statsOk)
     {
-      snprintf(line, sizeof(line), "Total KC: %ld", page.stats.kills);
-      EPD_ShowString(20, 50, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Week KC %ld  EHB %.1f", page.stats.weeklyKills,
-               page.stats.ehb);
-      EPD_ShowString(300, 50, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Rank %ld  Change %+ld", page.stats.rank,
-               page.stats.rankChange);
-      EPD_ShowString(300, 74, line, 16, BLACK);
-      snprintf(line, sizeof(line), "Dry: %ld KC", page.dryRunKc);
-      EPD_ShowString(560, 74, line, 16, BLACK);
+      snprintf(line, sizeof(line), "%ld", page.stats.kills);
+      EPD_ShowLabelValue(20, 50, "Total KC: ", line, 16, BLACK);
+      snprintf(line, sizeof(line), "%ld", page.stats.weeklyKills);
+      EPD_ShowLabelValue(300, 50, "Week KC: ", line, 16, BLACK);
+      snprintf(line, sizeof(line), "%.1f", page.stats.ehb);
+      EPD_ShowLabelValue(430, 50, "EHB: ", line, 16, BLACK);
+      snprintf(line, sizeof(line), "%ld", page.stats.rank);
+      EPD_ShowLabelValue(300, 74, "Rank: ", line, 16, BLACK);
+      snprintf(line, sizeof(line), "%+ld", page.stats.rankChange);
+      EPD_ShowLabelValue(420, 74, "Change: ", line, 16, BLACK);
+      snprintf(line, sizeof(line), "%ld KC", page.dryRunKc);
+      EPD_ShowLabelValue(560, 74, "Dry: ", line, 16, BLACK);
     }
     EPD_DrawLine(20, 98, 760, 98, BLACK);
-    EPD_ShowString(20, 106, "Latest tracked loot", 16, BLACK);
-    EPD_ShowString(20, 130, "Qty", 16, BLACK);
-    EPD_ShowString(80, 130, "Item", 16, BLACK);
-    EPD_ShowString(400, 130, "Drop rate", 16, BLACK);
-    EPD_ShowString(650, 130, "Value", 16, BLACK);
+    EPD_ShowStringBold(20, 106, "Latest tracked loot", 16, BLACK);
+    EPD_ShowStringBold(20, 130, "Qty", 16, BLACK);
+    EPD_ShowStringBold(80, 130, "Item", 16, BLACK);
+    EPD_ShowStringBold(400, 130, "Drop rate", 16, BLACK);
+    EPD_ShowStringBold(650, 130, "Value", 16, BLACK);
     uint16_t y = 154;
     long batchValue = 0;
     for (size_t i = 0; i < latest_drop_count && y < 220; i++)
@@ -1517,7 +1545,7 @@ void show_achievement_screen()
   draw_page_icon(PAGE_ICON_ACHIEVEMENT);
   EPD_ShowString(50, 12, "Achievements", 24, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
-  EPD_ShowString(330, 16, "Overall", 16, BLACK);
+  EPD_ShowStringBold(330, 16, "Overall", 16, BLACK);
   const uint16_t overallBarWidth = 210;
   EPD_DrawRectangle(430, 12, 430 + overallBarWidth, 26, BLACK, 0);
   if (total_achievement_count > 0)
@@ -1537,7 +1565,7 @@ void show_achievement_screen()
     snprintf(line, sizeof(line), "unknown");
   }
   EPD_ShowString(650, 16, line, 16, BLACK);
-  EPD_ShowString(20, 50, "Closest to completion", 16, BLACK);
+  EPD_ShowStringBold(20, 50, "Closest to completion", 16, BLACK);
 
   if (achievement_progress_count == 0)
   {
@@ -1560,7 +1588,7 @@ void show_achievement_screen()
   }
 
   EPD_DrawLine(20, 166, 760, 166, BLACK);
-  EPD_ShowString(20, 172, "Latest achievements", 16, BLACK);
+  EPD_ShowStringBold(20, 172, "Latest achievements", 16, BLACK);
   if (completed_achievement_count == 0)
   {
     EPD_ShowString(20, 194, "No completed achievements available", 16, BLACK);
@@ -1594,17 +1622,17 @@ void show_debug_screen()
   draw_page_icon(PAGE_ICON_DEBUG);
   EPD_ShowString(50, 12, "API DEBUG", 24, BLACK);
   EPD_DrawLine(20, 42, 760, 42, BLACK);
-  EPD_ShowString(20, 64, "Jagex Hiscores", 16, BLACK);
+  EPD_ShowStringBold(20, 64, "Jagex Hiscores", 16, BLACK);
   EPD_ShowString(300, 64, dashboard_stats.hiscoresOk ? "ONLINE" : "FAIL", 16, BLACK);
-  EPD_ShowString(20, 96, "Wise Old Man", 16, BLACK);
+  EPD_ShowStringBold(20, 96, "Wise Old Man", 16, BLACK);
   EPD_ShowString(300, 96, dashboard_stats.wiseOldManOk ? "ONLINE" : "FAIL", 16, BLACK);
-  EPD_ShowString(20, 128, "DropTracker", 16, BLACK);
+  EPD_ShowStringBold(20, 128, "DropTracker", 16, BLACK);
   EPD_ShowString(300, 128,
                  (dashboard_stats.dropTrackerOk || droptracker_ok) ? "ONLINE" : "FAIL",
                  16, BLACK);
-  EPD_ShowString(20, 160, "OSRS Wiki", 16, BLACK);
+  EPD_ShowStringBold(20, 160, "OSRS Wiki", 16, BLACK);
   EPD_ShowString(300, 160, wiki_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
-  EPD_ShowString(20, 192, "YouTube", 16, BLACK);
+  EPD_ShowStringBold(20, 192, "YouTube", 16, BLACK);
   EPD_ShowString(300, 192, youtube_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
   draw_navigation_icons();
   EPD_Display(ImageBW);
