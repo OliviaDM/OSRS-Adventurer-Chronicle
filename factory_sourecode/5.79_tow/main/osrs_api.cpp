@@ -12,6 +12,8 @@ const char *kWiseOldManUrl = "https://api.wiseoldman.net/v2/players/";
 const char *kDropTrackerUrl = "https://api.droptracker.io/v2/players/";
 const char *kWikiApiUrl = "https://oldschool.runescape.wiki/api.php?action=parse&prop=wikitext&format=json&page=";
 const char *kWikiStatusUrl = "https://oldschool.runescape.wiki/api.php?action=query&meta=siteinfo&format=json";
+const char *kYoutubeChannelsUrl = "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&forHandle=";
+const char *kYoutubePlaylistItemsUrl = "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=1&playlistId=";
 const uint32_t kHttpTimeoutMs = 15000;
 
 String urlEncode(const char *value) {
@@ -179,6 +181,52 @@ bool osrsFetchDashboard(const char *playerName, OsrsPlayerStats &stats) {
 
   stats.fetchedAt = millis();
   return hiscoresOk || wiseOldManOk || gainsOk;
+}
+
+bool osrsFetchYoutubeLatest(const char *apiKey, const char *const *handles,
+                            size_t handleCount, YoutubeVideo &video) {
+  memset(&video, 0, sizeof(video));
+  if (WiFi.status() != WL_CONNECTED || apiKey == nullptr || apiKey[0] == '\0' ||
+      handles == nullptr || handleCount == 0) {
+    return false;
+  }
+
+  bool found = false;
+  for (size_t handleIndex = 0; handleIndex < handleCount; handleIndex++) {
+    const char *handle = handles[handleIndex];
+    if (handle == nullptr || handle[0] == '\0') continue;
+    DynamicJsonDocument channelDocument(8192);
+    const String channelUrl = String(kYoutubeChannelsUrl) + urlEncode(handle) +
+                              "&key=" + urlEncode(apiKey);
+    if (!getJson(channelUrl, channelDocument)) continue;
+
+    const char *uploads = channelDocument["items"][0]["contentDetails"]
+                              ["relatedPlaylists"]["uploads"] | "";
+    if (uploads[0] == '\0') continue;
+
+    DynamicJsonDocument playlistDocument(12288);
+    const String playlistUrl = String(kYoutubePlaylistItemsUrl) + urlEncode(uploads) +
+                               "&key=" + urlEncode(apiKey);
+    if (!getJson(playlistUrl, playlistDocument)) continue;
+
+    JsonObject snippet = playlistDocument["items"][0]["snippet"];
+    const char *publishedAt = snippet["publishedAt"] | "";
+    const char *title = snippet["title"] | "";
+    const char *channelName = snippet["channelTitle"] | handle;
+    if (publishedAt[0] == '\0' || title[0] == '\0') continue;
+    if (found && strcmp(publishedAt, video.publishedAt) <= 0) continue;
+
+    strncpy(video.channelName, channelName, sizeof(video.channelName) - 1);
+    video.channelName[sizeof(video.channelName) - 1] = '\0';
+    strncpy(video.title, title, sizeof(video.title) - 1);
+    video.title[sizeof(video.title) - 1] = '\0';
+    strncpy(video.publishedAt, publishedAt, sizeof(video.publishedAt) - 1);
+    video.publishedAt[sizeof(video.publishedAt) - 1] = '\0';
+    found = true;
+  }
+  Serial.printf("YouTube: %s (%s)\n", found ? "latest video found" : "request failed",
+                found ? video.channelName : "no channel data");
+  return found;
 }
 
 bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,

@@ -125,6 +125,8 @@ DashboardScreen dashboard_screen = DASHBOARD_HOME;
 XpGraphRange xp_graph_range = XP_DAILY_WEEK;
 OsrsPlayerStats dashboard_stats;
 bool dashboard_request_ok = false;
+YoutubeVideo youtube_video;
+bool youtube_api_ok = false;
 OsrsXpPoint xp_points[64];
 size_t xp_point_count = 0;
 bool xp_history_ok = false;
@@ -741,6 +743,10 @@ void setup()
         CONFIG_OSRS_PLAYER, CONFIG_DROPTRACKER_API_KEY,
         dashboard_stats.weeklyLootValue, dashboard_stats.latestAchievement,
         sizeof(dashboard_stats.latestAchievement));
+    youtube_api_ok = osrsFetchYoutubeLatest(CONFIG_YOUTUBE_API_KEY,
+                                             CONFIG_YOUTUBE_CHANNEL_HANDLES,
+                                             CONFIG_YOUTUBE_CHANNEL_COUNT,
+                                             youtube_video);
   }
   else
   {
@@ -1057,8 +1063,24 @@ void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
   EPD_ShowString(330, 90, line, 16, BLACK);
 
   EPD_DrawLine(20, 120, 760, 120, BLACK);
-  EPD_ShowString(20, 132, "Latest personal achievement", 16, BLACK);
-  EPD_ShowString(20, 162, stats.latestAchievement[0] != '\0' ?
+  EPD_ShowString(20, 132, "A new video for you!", 16, BLACK);
+  if (youtube_api_ok)
+  {
+    char videoLine[80];
+    snprintf(videoLine, sizeof(videoLine), "%.24s: %.45s", youtube_video.channelName,
+             youtube_video.title);
+    EPD_ShowString(20, 156, videoLine, 16, BLACK);
+    char releaseDate[11] = {0};
+    strncpy(releaseDate, youtube_video.publishedAt, sizeof(releaseDate) - 1);
+    snprintf(videoLine, sizeof(videoLine), "Released: %s", releaseDate);
+    EPD_ShowString(20, 180, videoLine, 16, BLACK);
+  }
+  else
+  {
+    EPD_ShowString(20, 156, "No YouTube video available", 16, BLACK);
+  }
+  EPD_ShowString(20, 210, "Latest personal achievement", 16, BLACK);
+  EPD_ShowString(20, 234, stats.latestAchievement[0] != '\0' ?
                 stats.latestAchievement : "No personal achievement recorded", 16, BLACK);
   draw_navigation_icons();
 
@@ -1452,6 +1474,8 @@ void show_debug_screen()
                  16, BLACK);
   EPD_ShowString(20, 160, "OSRS Wiki", 16, BLACK);
   EPD_ShowString(300, 160, wiki_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
+  EPD_ShowString(20, 192, "YouTube", 16, BLACK);
+  EPD_ShowString(300, 192, youtube_api_ok ? "ONLINE" : "FAIL", 16, BLACK);
   draw_navigation_icons();
   EPD_Display(ImageBW);
   EPD_PartUpdate();

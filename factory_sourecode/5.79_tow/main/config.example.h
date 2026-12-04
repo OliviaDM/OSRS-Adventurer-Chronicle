@@ -16,6 +16,14 @@ const char *CONFIG_DROPTRACKER_API_KEY = "";
 // This is reserved for future authenticated requests.
 const char *CONFIG_WISE_OLD_MAN_API_KEY = "";
 
+// YouTube Data API v3 key used for the homepage video notification.
+const char *CONFIG_YOUTUBE_API_KEY = "";
+const char *CONFIG_YOUTUBE_CHANNEL_HANDLES[] = {
+  "@OldSchoolRuneScape"
+};
+const size_t CONFIG_YOUTUBE_CHANNEL_COUNT =
+    sizeof(CONFIG_YOUTUBE_CHANNEL_HANDLES) / sizeof(CONFIG_YOUTUBE_CHANNEL_HANDLES[0]);
+
 // Identify this display if it uses the OSRS Wiki API in the future.
 const char *CONFIG_OSRS_WIKI_USER_AGENT = "OSRS-Adventurer-Chronicle/0.1";
 

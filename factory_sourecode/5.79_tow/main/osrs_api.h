@@ -34,6 +34,12 @@ struct OsrsPlayerStats {
   bool dropTrackerOk;
 };
 
+struct YoutubeVideo {
+  char channelName[32];
+  char title[96];
+  char publishedAt[24];
+};
+
 struct OsrsXpPoint {
   long xp;
   char date[24];
@@ -75,6 +81,8 @@ struct OsrsBossStats {
 
 void osrsApiReset(OsrsPlayerStats &stats);
 bool osrsFetchDashboard(const char *playerName, OsrsPlayerStats &stats);
+bool osrsFetchYoutubeLatest(const char *apiKey, const char *const *handles,
+                            size_t handleCount, YoutubeVideo &video);
 bool osrsFetchDropTrackerSummary(const char *playerName, const char *apiKey,
                                  long &weeklyLootValue, char *achievement,
                                  size_t achievementSize);
