@@ -10,6 +10,8 @@
 #include "FS.h"
 #include "SD.h"
 #include <WiFi.h>
+#include "osrs_api.h"
+#include "osrs_secrets.h"
 
 #define FILE_NAME "/book.txt"
 #define SD_MOSI 40
@@ -112,6 +114,11 @@ int8_t scenario_ctl3;
 int8_t scenario_ctl4;
 int sleep_num; //进去睡眠计数
 bool test_flag = false;
+bool dashboard_mode = false;
+const char *OSRS_TEST_PLAYER = "Wynk2IM";
+
+void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk);
+bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
 uint8_t KEY_SCAN()
@@ -640,13 +647,8 @@ void setup()
   //开机界面
   EPD_GPIOInit();
   EPD_FastMode1Init();
-  EPD_ShowPicture(0, 0, 792, 272, gImage_boot_setup, WHITE);
-  EPD_Display(ImageBW);
-  //  EPD_WhiteScreen_ALL_Fast(gImage_boot_setup);
-  //  EPD_PartUpdate();
-  EPD_FastUpdate();
-  EPD_DeepSleep();
-  delay(500);
+  // Factory boot splash removed; the OSRS dashboard is shown after startup.
+  // Factory boot splash removed.
 
   //  EPD_FastMode1Init();
   //  EPD_Display_Clear();
@@ -655,12 +657,9 @@ void setup()
 
   EPD_GPIOInit();
   EPD_FastMode1Init();
-  EPD_ShowPicture(0, 0, 792, 272, gImage_boot_setup_1, WHITE);
-  EPD_Display(ImageBW);
+  // Factory boot splash removed; the OSRS dashboard is shown after startup.
   //  EPD_PartUpdate();
-  EPD_FastUpdate();
-  EPD_DeepSleep();
-  delay(500);
+  // Factory boot splash removed.
 
   //  EPD_FastMode1Init();
   //  EPD_Display_Clear();
@@ -669,29 +668,9 @@ void setup()
 
   EPD_GPIOInit();
   EPD_FastMode1Init();
-  EPD_ShowPicture(0, 0, 792, 272, gImage_boot_setup_info, WHITE);
-  EPD_Display(ImageBW);
+  // Factory boot splash removed; the OSRS dashboard is shown after startup.
   //  EPD_PartUpdate();
-  EPD_FastUpdate();
-  EPD_DeepSleep();
-  delay(500);
-
-
-  //  clear_all();
-  //    EPD_GPIOInit();
-  EPD_GPIOInit();
-  EPD_FastMode1Init();
-  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
-  Paint_Clear(WHITE);
-  EPD_FastMode1Init();
-  EPD_Display_Clear();
-  EPD_Update();
-  EPD_Clear_R26A6H();
-  //  EPD_HW_RESET();
-  EPD_ShowPicture(0, 0, 792, 272, gImage_menu, WHITE);
-  EPD_Display(ImageBW);
-  EPD_PartUpdate();
-  EPD_DeepSleep();
+  // Factory boot splash removed.
 
 
   prv_menu_pos = 0;
@@ -703,6 +682,21 @@ void setup()
   scenario_ctl2 = 0;
   scenario_ctl3 = 0;
   scenario_ctl4 = 0;
+
+  OsrsPlayerStats stats;
+  bool requestOk = false;
+  if (connect_osrs_wifi())
+  {
+    requestOk = osrsFetchDashboard(OSRS_TEST_PLAYER, stats);
+  }
+  else
+  {
+    osrsApiReset(stats);
+    strncpy(stats.playerName, OSRS_TEST_PLAYER, sizeof(stats.playerName) - 1);
+  }
+  show_osrs_dashboard(stats, requestOk);
+  dashboard_mode = true;
+  test_flag = true;
 
 }
 
@@ -786,51 +780,122 @@ void key_test()
 
 void wifi_test()
 {
-  char command[64] = {0};   //串口收到的命令
-  char count = 0;           //命令的长度
-  bool flag = false;
-  bool timeout_flag = false;
-  while (1)
+  Serial.print("Connecting to Wi-Fi: ");
+  Serial.println(WIFI_SSID);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  int timeout = 0;
+  while (WiFi.status() != WL_CONNECTED)
   {
-    while (Serial.available())
+    delay(500);
+    Serial.print(".");
+    timeout++;
+    if (timeout == 40)
     {
-      String ssid = Serial.readStringUntil(','); // 读取 SSID
-      String password = Serial.readStringUntil('\n'); // 读取密码
-      // 在这里处理 SSID 和密码
-      Serial.print("SSID: ");
-      Serial.println(ssid);
-      Serial.print("Password: ");
-      Serial.println(password);
-      WiFi.begin(ssid, password);
-      int timeout = 0;
-      while (WiFi.status() != WL_CONNECTED) {
-        delay(500);
-        Serial.print(".");
-        timeout++;
-        if (timeout == 40)
-        {
-          Serial.println("Connection timeout exit");
-          Serial.println("EXIT WIFI test");
-          return;
-        }
-      }
-      if (timeout_flag == false)
-      {
-        Serial.println("");
-        Serial.println("WiFi connected");
-        Serial.println("IP address: ");
-        Serial.println(WiFi.localIP());
-        char command[64] = {0};   //串口收到的命令
-        char count = 0;           //命令的长度
-        flag = true;
-      }
-    }
-    if (flag == true)
-    {
+      Serial.println("\nConnection timeout exit");
       Serial.println("EXIT WIFI test");
-      break;
+      return;
     }
   }
+
+  Serial.println("\nWiFi connected");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+  Serial.println("EXIT WIFI test");
+}
+
+void osrs_api_test()
+{
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    Serial.println("OSRS API test: connect Wi-Fi first with command A");
+    return;
+  }
+
+  OsrsPlayerStats stats;
+  const bool requestOk = osrsFetchDashboard(OSRS_TEST_PLAYER, stats);
+  Serial.printf("OSRS API test: %s\n", requestOk ? "PASS" : "FAIL");
+  Serial.printf("Player: %s\n", stats.playerName);
+  Serial.printf("Hiscores: %s | Wise Old Man: %s\n",
+                stats.hiscoresOk ? "OK" : "FAIL",
+                stats.wiseOldManOk ? "OK" : "FAIL");
+  Serial.printf("Overall: level %d, XP %ld, rank %ld\n",
+                stats.overallLevel, stats.overallXp, stats.overallRank);
+  Serial.printf("Combat: %d | EHP: %.2f | EHB: %.2f\n",
+                stats.combatLevel, stats.ehp, stats.ehb);
+  show_osrs_dashboard(stats, requestOk);
+}
+
+bool connect_osrs_wifi()
+{
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    return true;
+  }
+
+  Serial.print("Connecting to Wi-Fi: ");
+  Serial.println(WIFI_SSID);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  for (int attempt = 0; attempt < 40; ++attempt)
+  {
+    if (WiFi.status() == WL_CONNECTED)
+    {
+      Serial.print("Wi-Fi connected: ");
+      Serial.println(WiFi.localIP());
+      return true;
+    }
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("\nWi-Fi connection timed out");
+  return false;
+}
+
+void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
+{
+  char line[64];
+
+  Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+  EPD_Display_Clear();
+  EPD_Update();
+  EPD_Clear_R26A6H();
+
+  EPD_ShowString(20, 12, "OSRS ADVENTURER DASHBOARD", 24, BLACK);
+  EPD_DrawLine(20, 42, 772, 42, BLACK);
+  snprintf(line, sizeof(line), "Player: %s", stats.playerName);
+  EPD_ShowString(20, 52, line, 16, BLACK);
+  EPD_ShowString(20, 78, requestOk ? "API: ONLINE" : "API: OFFLINE", 16, BLACK);
+  EPD_ShowString(20, 108, "Hiscores", 16, BLACK);
+  EPD_ShowString(220, 108, stats.hiscoresOk ? "OK" : "FAIL", 16, BLACK);
+  EPD_ShowString(20, 134, "Wise Old Man", 16, BLACK);
+  EPD_ShowString(220, 134, stats.wiseOldManOk ? "OK" : "FAIL", 16, BLACK);
+
+  snprintf(line, sizeof(line), "Overall: %d", stats.overallLevel);
+  EPD_ShowString(330, 52, line, 16, BLACK);
+  snprintf(line, sizeof(line), "XP: %ld", stats.overallXp);
+  EPD_ShowString(330, 78, line, 16, BLACK);
+  snprintf(line, sizeof(line), "Rank: %ld", stats.overallRank);
+  EPD_ShowString(330, 104, line, 16, BLACK);
+  snprintf(line, sizeof(line), "Combat: %d", stats.combatLevel);
+  EPD_ShowString(330, 130, line, 16, BLACK);
+  snprintf(line, sizeof(line), "EHP: %.1f  EHB: %.1f", stats.ehp, stats.ehb);
+  EPD_ShowString(330, 156, line, 16, BLACK);
+
+  EPD_DrawLine(20, 184, 772, 184, BLACK);
+  snprintf(line, sizeof(line), "Atk %d   Str %d   Def %d",
+           stats.attackLevel, stats.strengthLevel, stats.defenceLevel);
+  EPD_ShowString(20, 198, line, 16, BLACK);
+  snprintf(line, sizeof(line), "Rng %d   Mag %d", stats.rangedLevel, stats.magicLevel);
+  EPD_ShowString(20, 224, line, 16, BLACK);
+  EPD_ShowString(500, 224, "OSRS API LIVE", 16, BLACK);
+
+  EPD_Display(ImageBW);
+  EPD_PartUpdate();
+  EPD_DeepSleep();
 }
 
 void ble_test()
@@ -1021,6 +1086,13 @@ void test_task()
         wifi_test();
       }
       break;
+    case 'O':
+      if (test_flag == true)
+      {
+        Serial.println("OSRS API test");
+        osrs_api_test();
+      }
+      break;
     case 'B':
       if (test_flag == true)
       {
@@ -1143,6 +1215,11 @@ void loop()
 {
   //测试串口检测
   test_task();
+  if (dashboard_mode)
+  {
+    delay(100);
+    return;
+  }
   if (KEY_SCAN() != 0 && test_flag == false)
   {
     sleep_num = 0;
