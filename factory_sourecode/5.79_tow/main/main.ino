@@ -174,7 +174,7 @@ void show_achievement_screen();
 void load_achievement_screen();
 void draw_navigation_icons();
 void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size);
-void draw_filled_plant(uint16_t centerX, uint16_t topY, uint8_t size);
+void draw_filled_leaf(uint16_t centerX, uint16_t topY, uint8_t size);
 void draw_navigation_page_icon(uint8_t icon, uint16_t centerX, uint16_t topY);
 void draw_page_icon(uint8_t icon);
 void refresh_dashboard_data();
@@ -844,40 +844,20 @@ void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size)
                     centerX + doorHalfWidth, bottomY, WHITE, 1);
 }
 
-void draw_filled_plant(uint16_t centerX, uint16_t topY, uint8_t size)
+void draw_filled_leaf(uint16_t centerX, uint16_t topY, uint8_t size)
 {
-  // Native raster equivalent of potted-plant-fill.svg.
-  const uint16_t potTop = topY + (size * 2) / 3;
-  const uint16_t bottomY = topY + size - 1;
-
-  // Tall right leaf.
-  EPD_DrawLine(centerX + 1, topY, centerX + 3, topY, BLACK);
-  EPD_DrawLine(centerX, topY + 1, centerX + 5, topY + 1, BLACK);
-  EPD_DrawLine(centerX - 1, topY + 2, centerX + 7, topY + 2, BLACK);
-  EPD_DrawLine(centerX - 2, topY + 3, centerX + 8, topY + 3, BLACK);
-  EPD_DrawLine(centerX - 3, topY + 4, centerX + 8, topY + 4, BLACK);
-  EPD_DrawLine(centerX - 4, topY + 5, centerX + 7, topY + 5, BLACK);
-  EPD_DrawLine(centerX - 4, topY + 6, centerX + 6, topY + 6, BLACK);
-  EPD_DrawLine(centerX - 3, topY + 7, centerX + 5, topY + 7, BLACK);
-  EPD_DrawLine(centerX - 2, topY + 8, centerX + 4, topY + 8, BLACK);
-  EPD_DrawLine(centerX - 1, topY + 9, centerX + 3, topY + 9, BLACK);
-  EPD_DrawLine(centerX, topY + 10, centerX + 2, topY + 10, BLACK);
-
-  // Smaller left leaf.
-  EPD_DrawLine(centerX - 5, topY + 5, centerX - 2, topY + 5, BLACK);
-  EPD_DrawLine(centerX - 7, topY + 6, centerX - 1, topY + 6, BLACK);
-  EPD_DrawLine(centerX - 8, topY + 7, centerX - 1, topY + 7, BLACK);
-  EPD_DrawLine(centerX - 8, topY + 8, centerX, topY + 8, BLACK);
-  EPD_DrawLine(centerX - 7, topY + 9, centerX, topY + 9, BLACK);
-  EPD_DrawLine(centerX - 5, topY + 10, centerX + 1, topY + 10, BLACK);
-  EPD_DrawLine(centerX - 3, topY + 11, centerX + 1, topY + 11, BLACK);
-
-  // Pot, including the broad rim and tapered body.
-  EPD_DrawRectangle(centerX - 7, potTop, centerX + 7, potTop + 2, BLACK, 1);
-  for (uint16_t y = potTop + 3; y <= bottomY; y++)
+  // Native raster equivalent of leaf-fill.svg.
+  const int16_t halfSize = size / 2;
+  for (uint16_t row = 0; row < size; row++)
   {
-    const uint16_t offset = (y - potTop - 3) / 2;
-    EPD_DrawLine(centerX - 6 + offset, y, centerX + 6 - offset, y, BLACK);
+    const int16_t diagonal = halfSize -
+        (static_cast<int16_t>(row) * (size - 1)) / (size - 1);
+    const int16_t halfWidth = row <= size / 2
+        ? (static_cast<int16_t>(row) * halfSize) / (size / 2)
+        : ((static_cast<int16_t>(size - 1) - row) * halfSize) /
+          (size - 1 - size / 2);
+    EPD_DrawLine(centerX + diagonal - halfWidth, topY + row,
+                 centerX + diagonal + halfWidth, topY + row, BLACK);
   }
 }
 
@@ -889,7 +869,7 @@ void draw_navigation_page_icon(uint8_t icon, uint16_t x, uint16_t topY)
   }
   else if (icon == PAGE_ICON_XP)
   {
-    draw_filled_plant(x, topY, 12);
+    draw_filled_leaf(x, topY, 12);
   }
   else if (icon == PAGE_ICON_BOSS)
   {
@@ -937,61 +917,47 @@ void draw_page_icon(uint8_t icon)
   }
   else if (icon == PAGE_ICON_XP)
   {
-    draw_filled_plant(x, 15, 20);
+    draw_filled_leaf(x, 15, 20);
   }
   else if (icon == PAGE_ICON_BOSS)
   {
-    // Compact filled dragon-head silhouette.
-    EPD_DrawCircle(x - 1, 25, 8, BLACK, 1);
-    EPD_DrawLine(x - 7, 18, x - 10, 14, BLACK);
-    EPD_DrawLine(x - 7, 19, x - 9, 14, BLACK);
-    EPD_DrawLine(x + 4, 18, x + 8, 14, BLACK);
-    EPD_DrawLine(x + 5, 19, x + 9, 14, BLACK);
-    EPD_DrawRectangle(x + 5, 23, x + 11, 28, BLACK, 1);
-    EPD_DrawLine(x + 10, 29, x + 13, 29, BLACK);
-    EPD_DrawLine(x + 7, 31, x + 10, 34, BLACK);
-    EPD_DrawLine(x + 3, 31, x + 5, 35, BLACK);
-    EPD_DrawLine(x - 4, 27, x - 2, 28, WHITE);
-    draw_navigation_page_icon(PAGE_ICON_BOSS, x, 19);
+    // Filled sword silhouette based on sword-fill.svg.
+    EPD_DrawLine(x + 8, 15, x + 10, 17, BLACK);
+    EPD_DrawLine(x + 6, 16, x + 10, 20, BLACK);
+    EPD_DrawLine(x + 4, 18, x + 9, 23, BLACK);
+    EPD_DrawLine(x + 2, 20, x + 8, 26, BLACK);
+    EPD_DrawLine(x, 22, x + 6, 28, BLACK);
+    EPD_DrawLine(x - 2, 24, x + 4, 30, BLACK);
+    EPD_DrawLine(x - 4, 26, x + 2, 32, BLACK);
+    EPD_DrawLine(x - 6, 28, x, 34, BLACK);
+    EPD_DrawRectangle(x - 9, 29, x - 2, 31, BLACK, 1);
+    EPD_DrawLine(x - 4, 33, x + 1, 33, BLACK);
+    EPD_DrawRectangle(x - 1, 31, x + 1, 35, BLACK, 1);
   }
   else if (icon == PAGE_ICON_ACHIEVEMENT)
   {
-    // Filled five-point star silhouette.
-    EPD_DrawLine(x, 15, x, 15, BLACK);
-    EPD_DrawLine(x - 1, 16, x + 1, 16, BLACK);
-    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
-    EPD_DrawLine(x - 3, 18, x + 3, 18, BLACK);
-    EPD_DrawLine(x - 4, 19, x + 4, 19, BLACK);
-    EPD_DrawLine(x - 5, 20, x + 5, 20, BLACK);
-    EPD_DrawLine(x - 8, 21, x + 8, 21, BLACK);
-    EPD_DrawLine(x - 8, 22, x + 8, 22, BLACK);
-    EPD_DrawLine(x - 7, 23, x + 7, 23, BLACK);
-    EPD_DrawLine(x - 6, 24, x + 6, 24, BLACK);
-    EPD_DrawLine(x - 5, 25, x + 5, 25, BLACK);
-    EPD_DrawLine(x - 6, 26, x + 6, 26, BLACK);
-    EPD_DrawLine(x - 7, 27, x + 7, 27, BLACK);
-    EPD_DrawLine(x - 6, 28, x + 6, 28, BLACK);
-    EPD_DrawLine(x - 5, 29, x + 5, 29, BLACK);
-    EPD_DrawLine(x - 4, 30, x + 4, 30, BLACK);
-    EPD_DrawLine(x - 3, 31, x + 3, 31, BLACK);
-    EPD_DrawLine(x - 2, 32, x + 2, 32, BLACK);
-    EPD_DrawLine(x - 1, 33, x + 1, 33, BLACK);
-    draw_navigation_page_icon(PAGE_ICON_ACHIEVEMENT, x, 19);
+    // Filled trophy silhouette based on trophy-fill.svg.
+    EPD_DrawRectangle(x - 6, 17, x + 6, 23, BLACK, 1);
+    EPD_DrawLine(x - 9, 17, x - 9, 21, BLACK);
+    EPD_DrawLine(x - 9, 21, x - 6, 24, BLACK);
+    EPD_DrawLine(x + 9, 17, x + 9, 21, BLACK);
+    EPD_DrawLine(x + 9, 21, x + 6, 24, BLACK);
+    EPD_DrawRectangle(x - 2, 23, x + 2, 31, BLACK, 1);
+    EPD_DrawRectangle(x - 7, 31, x + 7, 34, BLACK, 1);
   }
   else
   {
-    // Filled bug silhouette with antennae and legs.
+    // Filled bug silhouette based on bug-fill.svg.
     EPD_DrawLine(x - 4, 17, x - 8, 14, BLACK);
     EPD_DrawLine(x + 4, 17, x + 8, 14, BLACK);
     EPD_DrawCircle(x, 25, 7, BLACK, 1);
     EPD_DrawLine(x, 18, x, 32, WHITE);
-    EPD_DrawLine(x - 7, 21, x - 11, 19, BLACK);
-    EPD_DrawLine(x - 7, 25, x - 12, 25, BLACK);
-    EPD_DrawLine(x - 7, 29, x - 11, 32, BLACK);
-    EPD_DrawLine(x + 7, 21, x + 11, 19, BLACK);
-    EPD_DrawLine(x + 7, 25, x + 12, 25, BLACK);
-    EPD_DrawLine(x + 7, 29, x + 11, 32, BLACK);
-    draw_navigation_page_icon(PAGE_ICON_DEBUG, x, 19);
+    EPD_DrawLine(x - 7, 21, x - 12, 19, BLACK);
+    EPD_DrawLine(x - 7, 25, x - 13, 25, BLACK);
+    EPD_DrawLine(x - 7, 29, x - 12, 32, BLACK);
+    EPD_DrawLine(x + 7, 21, x + 12, 19, BLACK);
+    EPD_DrawLine(x + 7, 25, x + 13, 25, BLACK);
+    EPD_DrawLine(x + 7, 29, x + 12, 32, BLACK);
   }
 }
 
