@@ -120,6 +120,13 @@ bool dashboard_mode = false;
 enum DashboardScreen { DASHBOARD_HOME, DASHBOARD_XP, DASHBOARD_LOOT, DASHBOARD_ACHIEVEMENT,
                        DASHBOARD_DEBUG,
                        DASHBOARD_SCREEN_COUNT };
+enum PageIcon : uint8_t {
+  PAGE_ICON_HOME = 0,
+  PAGE_ICON_XP,
+  PAGE_ICON_BOSS,
+  PAGE_ICON_ACHIEVEMENT,
+  PAGE_ICON_DEBUG
+};
 enum XpGraphRange { XP_DAILY_WEEK, XP_WEEKLY_TWO_MONTHS, XP_MONTHLY_YEAR };
 DashboardScreen dashboard_screen = DASHBOARD_HOME;
 XpGraphRange xp_graph_range = XP_DAILY_WEEK;
@@ -150,7 +157,7 @@ OsrsCompletedAchievement completed_achievements[3];
 size_t completed_achievement_count = 0;
 size_t total_achievement_count = 0;
 size_t completed_achievement_total = 0;
-const unsigned long kWiseOldManUpdateIntervalMs = 12UL * 60UL * 60UL * 1000UL;
+const unsigned long kDashboardRefreshIntervalMs = 30UL * 60UL * 1000UL;
 unsigned long wiseOldManLastUpdate = 0;
 bool wiki_api_ok = false;
 
@@ -166,7 +173,12 @@ void load_debug_screen();
 void show_achievement_screen();
 void load_achievement_screen();
 void draw_navigation_icons();
+void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size);
+void draw_filled_plant(uint16_t centerX, uint16_t topY, uint8_t size);
+void draw_navigation_page_icon(uint8_t icon, uint16_t centerX, uint16_t topY);
 void draw_page_icon(uint8_t icon);
+void refresh_dashboard_data();
+void refresh_current_dashboard();
 bool connect_osrs_wifi();
 char val;
 uint8_t KEY_NUM;
@@ -763,45 +775,157 @@ void draw_navigation_icons()
   const uint16_t x = 780;
   EPD_DrawLine(770, 54, 770, 232, BLACK);
 
-  // Top physical button: filled home silhouette.
-  EPD_DrawRectangle(x - 4, 69, x + 4, 78, BLACK, 1);
-  EPD_DrawLine(x, 64, x, 64, BLACK);
-  EPD_DrawLine(x - 1, 65, x + 1, 65, BLACK);
-  EPD_DrawLine(x - 3, 66, x + 3, 66, BLACK);
-  EPD_DrawLine(x - 5, 67, x + 5, 67, BLACK);
-  EPD_DrawLine(x - 7, 68, x + 7, 68, BLACK);
+  // Top physical button: small version of the supplied filled house SVG.
+  draw_filled_house(x, 64, 16);
 
-  // Rotary up: filled arrow.
-  EPD_DrawLine(x, 91, x, 91, BLACK);
-  EPD_DrawLine(x - 2, 92, x + 2, 92, BLACK);
-  EPD_DrawLine(x - 4, 93, x + 4, 93, BLACK);
-  EPD_DrawLine(x - 6, 94, x + 6, 94, BLACK);
-  EPD_DrawRectangle(x - 3, 95, x + 3, 103, BLACK, 1);
+  DashboardScreen previousScreen = dashboard_screen == DASHBOARD_HOME
+      ? DASHBOARD_DEBUG
+      : static_cast<DashboardScreen>(dashboard_screen - 1);
+  DashboardScreen nextScreen = dashboard_screen == DASHBOARD_DEBUG
+      ? DASHBOARD_HOME
+      : static_cast<DashboardScreen>(dashboard_screen + 1);
+  auto iconForScreen = [](DashboardScreen screen) -> uint8_t {
+    switch (screen)
+    {
+      case DASHBOARD_HOME: return PAGE_ICON_HOME;
+      case DASHBOARD_XP: return PAGE_ICON_XP;
+      case DASHBOARD_LOOT: return PAGE_ICON_BOSS;
+      case DASHBOARD_ACHIEVEMENT: return PAGE_ICON_ACHIEVEMENT;
+      default: return PAGE_ICON_DEBUG;
+    }
+  };
 
-  // Rotary click: filled circle.
-  EPD_DrawCircle(x, 140, 6, BLACK, 1);
+  // Rotary up/down: small silhouettes for the pages they will open.
+  draw_navigation_page_icon(iconForScreen(previousScreen), x, 92);
 
-  // Rotary down: filled arrow.
-  EPD_DrawRectangle(x - 3, 177, x + 3, 185, BLACK, 1);
-  EPD_DrawLine(x - 6, 186, x + 6, 186, BLACK);
-  EPD_DrawLine(x - 4, 187, x + 4, 187, BLACK);
-  EPD_DrawLine(x - 2, 188, x + 2, 188, BLACK);
+  // Rotary click is only available for XP-range and boss-page selection.
+  if (dashboard_screen == DASHBOARD_XP || dashboard_screen == DASHBOARD_LOOT)
+    EPD_DrawCircle(x, 140, 6, BLACK, 1);
 
-  // Bottom physical button: filled back/home shortcut.
-  EPD_DrawLine(x - 7, 216, x - 7, 216, BLACK);
-  EPD_DrawLine(x - 6, 215, x - 6, 217, BLACK);
-  EPD_DrawLine(x - 5, 214, x - 5, 218, BLACK);
-  EPD_DrawLine(x - 4, 213, x - 4, 219, BLACK);
-  EPD_DrawRectangle(x - 3, 212, x + 6, 220, BLACK, 1);
+  draw_navigation_page_icon(iconForScreen(nextScreen), x, 176);
+
+  // Bottom physical button: native raster equivalent of refresh-cw.svg.
+  EPD_DrawLine(x - 6, 216, x - 6, 214, BLACK);
+  EPD_DrawLine(x - 6, 214, x - 4, 211, BLACK);
+  EPD_DrawLine(x - 4, 211, x - 1, 209, BLACK);
+  EPD_DrawLine(x - 1, 209, x + 3, 209, BLACK);
+  EPD_DrawLine(x + 3, 209, x + 6, 211, BLACK);
+  EPD_DrawLine(x + 6, 211, x + 6, 214, BLACK);
+  EPD_DrawLine(x + 6, 214, x + 3, 212, BLACK);
+  EPD_DrawLine(x + 6, 214, x + 3, 216, BLACK);
+  EPD_DrawLine(x + 6, 216, x + 6, 218, BLACK);
+  EPD_DrawLine(x + 6, 218, x + 4, 221, BLACK);
+  EPD_DrawLine(x + 4, 221, x + 1, 223, BLACK);
+  EPD_DrawLine(x + 1, 223, x - 3, 223, BLACK);
+  EPD_DrawLine(x - 3, 223, x - 6, 221, BLACK);
+  EPD_DrawLine(x - 6, 221, x - 6, 218, BLACK);
+  EPD_DrawLine(x - 6, 218, x - 3, 220, BLACK);
+  EPD_DrawLine(x - 6, 218, x - 3, 216, BLACK);
 }
 
-enum PageIcon : uint8_t {
-  PAGE_ICON_HOME = 0,
-  PAGE_ICON_XP,
-  PAGE_ICON_BOSS,
-  PAGE_ICON_ACHIEVEMENT,
-  PAGE_ICON_DEBUG
-};
+void draw_filled_house(uint16_t centerX, uint16_t topY, uint8_t size)
+{
+  // Native raster equivalent of house-fill.svg: a pitched roof, solid body,
+  // and a white doorway cut out of the black silhouette.
+  const uint16_t roofHeight = size / 3;
+  const uint16_t bodyTop = topY + roofHeight - 1;
+  const uint16_t bottomY = topY + size - 1;
+  const uint16_t bodyHalfWidth = (size * 3) / 8;
+  for (uint16_t y = topY; y <= bodyTop; y++)
+  {
+    const uint16_t roofHalfWidth = ((y - topY) * bodyHalfWidth) / roofHeight;
+    EPD_DrawLine(centerX - roofHalfWidth, y, centerX + roofHalfWidth, y, BLACK);
+  }
+  EPD_DrawRectangle(centerX - bodyHalfWidth, bodyTop,
+                    centerX + bodyHalfWidth, bottomY, BLACK, 1);
+  const uint16_t doorHalfWidth = size >= 16 ? 2 : 1;
+  const uint16_t doorTop = topY + (size * 2) / 3;
+  EPD_DrawRectangle(centerX - doorHalfWidth, doorTop,
+                    centerX + doorHalfWidth, bottomY, WHITE, 1);
+}
+
+void draw_filled_plant(uint16_t centerX, uint16_t topY, uint8_t size)
+{
+  // Native raster equivalent of potted-plant-fill.svg.
+  const uint16_t potTop = topY + (size * 2) / 3;
+  const uint16_t bottomY = topY + size - 1;
+
+  // Tall right leaf.
+  EPD_DrawLine(centerX + 1, topY, centerX + 3, topY, BLACK);
+  EPD_DrawLine(centerX, topY + 1, centerX + 5, topY + 1, BLACK);
+  EPD_DrawLine(centerX - 1, topY + 2, centerX + 7, topY + 2, BLACK);
+  EPD_DrawLine(centerX - 2, topY + 3, centerX + 8, topY + 3, BLACK);
+  EPD_DrawLine(centerX - 3, topY + 4, centerX + 8, topY + 4, BLACK);
+  EPD_DrawLine(centerX - 4, topY + 5, centerX + 7, topY + 5, BLACK);
+  EPD_DrawLine(centerX - 4, topY + 6, centerX + 6, topY + 6, BLACK);
+  EPD_DrawLine(centerX - 3, topY + 7, centerX + 5, topY + 7, BLACK);
+  EPD_DrawLine(centerX - 2, topY + 8, centerX + 4, topY + 8, BLACK);
+  EPD_DrawLine(centerX - 1, topY + 9, centerX + 3, topY + 9, BLACK);
+  EPD_DrawLine(centerX, topY + 10, centerX + 2, topY + 10, BLACK);
+
+  // Smaller left leaf.
+  EPD_DrawLine(centerX - 5, topY + 5, centerX - 2, topY + 5, BLACK);
+  EPD_DrawLine(centerX - 7, topY + 6, centerX - 1, topY + 6, BLACK);
+  EPD_DrawLine(centerX - 8, topY + 7, centerX - 1, topY + 7, BLACK);
+  EPD_DrawLine(centerX - 8, topY + 8, centerX, topY + 8, BLACK);
+  EPD_DrawLine(centerX - 7, topY + 9, centerX, topY + 9, BLACK);
+  EPD_DrawLine(centerX - 5, topY + 10, centerX + 1, topY + 10, BLACK);
+  EPD_DrawLine(centerX - 3, topY + 11, centerX + 1, topY + 11, BLACK);
+
+  // Pot, including the broad rim and tapered body.
+  EPD_DrawRectangle(centerX - 7, potTop, centerX + 7, potTop + 2, BLACK, 1);
+  for (uint16_t y = potTop + 3; y <= bottomY; y++)
+  {
+    const uint16_t offset = (y - potTop - 3) / 2;
+    EPD_DrawLine(centerX - 6 + offset, y, centerX + 6 - offset, y, BLACK);
+  }
+}
+
+void draw_navigation_page_icon(uint8_t icon, uint16_t x, uint16_t topY)
+{
+  if (icon == PAGE_ICON_HOME)
+  {
+    draw_filled_house(x, topY, 12);
+  }
+  else if (icon == PAGE_ICON_XP)
+  {
+    draw_filled_plant(x, topY, 12);
+  }
+  else if (icon == PAGE_ICON_BOSS)
+  {
+    // Small filled sword silhouette.
+    EPD_DrawLine(x + 5, topY, x + 7, topY, BLACK);
+    EPD_DrawLine(x + 3, topY + 1, x + 7, topY + 1, BLACK);
+    EPD_DrawLine(x + 2, topY + 2, x + 6, topY + 2, BLACK);
+    EPD_DrawLine(x + 1, topY + 3, x + 5, topY + 3, BLACK);
+    EPD_DrawLine(x, topY + 4, x + 4, topY + 4, BLACK);
+    EPD_DrawLine(x - 1, topY + 5, x + 3, topY + 5, BLACK);
+    EPD_DrawRectangle(x - 6, topY + 6, x + 1, topY + 7, BLACK, 1);
+    EPD_DrawLine(x - 2, topY + 8, x + 2, topY + 8, BLACK);
+    EPD_DrawRectangle(x, topY + 6, x + 2, topY + 9, BLACK, 1);
+  }
+  else if (icon == PAGE_ICON_ACHIEVEMENT)
+  {
+    // Small filled trophy silhouette.
+    EPD_DrawRectangle(x - 4, topY + 2, x + 4, topY + 6, BLACK, 1);
+    EPD_DrawLine(x - 6, topY + 2, x - 5, topY + 5, BLACK);
+    EPD_DrawLine(x + 5, topY + 2, x + 6, topY + 5, BLACK);
+    EPD_DrawRectangle(x - 1, topY + 6, x + 1, topY + 9, BLACK, 1);
+    EPD_DrawRectangle(x - 4, topY + 9, x + 4, topY + 10, BLACK, 1);
+  }
+  else
+  {
+    // Small filled bug silhouette.
+    EPD_DrawCircle(x, topY + 5, 4, BLACK, 1);
+    EPD_DrawLine(x, topY + 1, x, topY + 9, WHITE);
+    EPD_DrawLine(x - 4, topY + 3, x - 7, topY + 2, BLACK);
+    EPD_DrawLine(x - 4, topY + 5, x - 7, topY + 5, BLACK);
+    EPD_DrawLine(x - 4, topY + 7, x - 7, topY + 8, BLACK);
+    EPD_DrawLine(x + 4, topY + 3, x + 7, topY + 2, BLACK);
+    EPD_DrawLine(x + 4, topY + 5, x + 7, topY + 5, BLACK);
+    EPD_DrawLine(x + 4, topY + 7, x + 7, topY + 8, BLACK);
+  }
+}
 
 void draw_page_icon(uint8_t icon)
 {
@@ -809,26 +933,11 @@ void draw_page_icon(uint8_t icon)
 
   if (icon == PAGE_ICON_HOME)
   {
-    // Filled house silhouette.
-    EPD_DrawRectangle(x - 7, 23, x + 7, 34, BLACK, 1);
-    EPD_DrawLine(x, 16, x, 16, BLACK);
-    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
-    EPD_DrawLine(x - 4, 18, x + 4, 18, BLACK);
-    EPD_DrawLine(x - 6, 19, x + 6, 19, BLACK);
-    EPD_DrawLine(x - 8, 20, x + 8, 20, BLACK);
-    EPD_DrawRectangle(x - 2, 28, x + 2, 34, WHITE, 1);
+    draw_filled_house(x, 15, 20);
   }
   else if (icon == PAGE_ICON_XP)
   {
-    // Growing plant silhouette.
-    EPD_DrawRectangle(x - 1, 23, x + 1, 35, BLACK, 1);
-    EPD_DrawLine(x - 1, 24, x - 7, 20, BLACK);
-    EPD_DrawLine(x - 2, 23, x - 7, 19, BLACK);
-    EPD_DrawLine(x + 1, 27, x + 7, 23, BLACK);
-    EPD_DrawLine(x + 2, 26, x + 7, 22, BLACK);
-    EPD_DrawLine(x, 23, x, 16, BLACK);
-    EPD_DrawLine(x - 2, 17, x + 2, 17, BLACK);
-    EPD_DrawLine(x - 3, 18, x + 3, 18, BLACK);
+    draw_filled_plant(x, 15, 20);
   }
   else if (icon == PAGE_ICON_BOSS)
   {
@@ -843,6 +952,7 @@ void draw_page_icon(uint8_t icon)
     EPD_DrawLine(x + 7, 31, x + 10, 34, BLACK);
     EPD_DrawLine(x + 3, 31, x + 5, 35, BLACK);
     EPD_DrawLine(x - 4, 27, x - 2, 28, WHITE);
+    draw_navigation_page_icon(PAGE_ICON_BOSS, x, 19);
   }
   else if (icon == PAGE_ICON_ACHIEVEMENT)
   {
@@ -866,6 +976,7 @@ void draw_page_icon(uint8_t icon)
     EPD_DrawLine(x - 3, 31, x + 3, 31, BLACK);
     EPD_DrawLine(x - 2, 32, x + 2, 32, BLACK);
     EPD_DrawLine(x - 1, 33, x + 1, 33, BLACK);
+    draw_navigation_page_icon(PAGE_ICON_ACHIEVEMENT, x, 19);
   }
   else
   {
@@ -880,6 +991,7 @@ void draw_page_icon(uint8_t icon)
     EPD_DrawLine(x + 7, 21, x + 11, 19, BLACK);
     EPD_DrawLine(x + 7, 25, x + 12, 25, BLACK);
     EPD_DrawLine(x + 7, 29, x + 11, 32, BLACK);
+    draw_navigation_page_icon(PAGE_ICON_DEBUG, x, 19);
   }
 }
 
@@ -1034,6 +1146,58 @@ bool connect_osrs_wifi()
 
   Serial.println("\nWi-Fi connection timed out");
   return false;
+}
+
+void refresh_dashboard_data()
+{
+  dashboard_request_ok = false;
+  if (!connect_osrs_wifi()) return;
+
+  osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
+  wiseOldManLastUpdate = millis();
+  dashboard_request_ok = osrsFetchDashboard(CONFIG_OSRS_PLAYER, dashboard_stats);
+  dashboard_stats.dropTrackerOk = osrsFetchDropTrackerSummary(
+      CONFIG_OSRS_PLAYER, CONFIG_DROPTRACKER_API_KEY,
+      dashboard_stats.weeklyLootValue, dashboard_stats.latestAchievement,
+      sizeof(dashboard_stats.latestAchievement));
+  youtube_api_ok = osrsFetchYoutubeLatest(CONFIG_YOUTUBE_API_KEY,
+                                           CONFIG_YOUTUBE_CHANNEL_HANDLES,
+                                           CONFIG_YOUTUBE_CHANNEL_COUNT,
+                                           youtube_video);
+}
+
+void refresh_current_dashboard()
+{
+  if (dashboard_screen == DASHBOARD_HOME)
+  {
+    refresh_dashboard_data();
+    show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
+  }
+  else if (dashboard_screen == DASHBOARD_XP)
+  {
+    load_xp_graph();
+    show_xp_graph();
+  }
+  else if (dashboard_screen == DASHBOARD_LOOT)
+  {
+    const size_t selectedBoss = boss_page_index;
+    load_loot_screen();
+    if (boss_page_count > 0)
+      boss_page_index = selectedBoss < boss_page_count ? selectedBoss : boss_page_count - 1;
+    show_loot_screen();
+  }
+  else if (dashboard_screen == DASHBOARD_ACHIEVEMENT)
+  {
+    load_achievement_screen();
+    show_achievement_screen();
+  }
+  else
+  {
+    refresh_dashboard_data();
+    load_debug_screen();
+    show_debug_screen();
+  }
+  wiseOldManLastUpdate = millis();
 }
 
 void show_osrs_dashboard(const OsrsPlayerStats &stats, bool requestOk)
@@ -1491,11 +1655,7 @@ void handle_dashboard_key(uint8_t key)
       show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
       break;
     case 2:
-      if (dashboard_screen != DASHBOARD_HOME)
-      {
-        dashboard_screen = DASHBOARD_HOME;
-        show_osrs_dashboard(dashboard_stats, dashboard_request_ok);
-      }
+      refresh_current_dashboard();
       break;
     case 3:
     case 4:
@@ -1875,11 +2035,9 @@ void loop()
   test_task();
   if (dashboard_mode)
   {
-    if (millis() - wiseOldManLastUpdate >= kWiseOldManUpdateIntervalMs &&
-        WiFi.status() == WL_CONNECTED)
+    if (millis() - wiseOldManLastUpdate >= kDashboardRefreshIntervalMs)
     {
-      osrsUpdateWiseOldMan(CONFIG_OSRS_PLAYER);
-      wiseOldManLastUpdate = millis();
+      refresh_current_dashboard();
     }
     const uint8_t key = KEY_SCAN();
     if (key != 0) handle_dashboard_key(key);
